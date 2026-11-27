@@ -25,15 +25,23 @@ end
 
 # ╔═╡ b3356289-4dcf-4dc4-8d48-6d74f695c7a8
 begin
-	function centers_corners_diff(img0)
+	function resize_img(img0)
 		img = img0
 		h, w = size(img)
 		h = cld(h, 8) * 8
 		w = cld(w, 8) * 8
-		
+
 		target_size = (h, w)
 		img = collect(PaddedView(zero(eltype(img)), img, target_size))	
-		img = 255 .* Float64.(img)
+
+		if maximum(img) <= 1 
+			img = 255 .* Float64.(img)
+		end
+		return img, h, w
+	end
+	
+	function centers_corners_diff(img)
+		img, h, w = resize_img(img)
 		
 		Z_prim = Float64[]
 		Z_scnd = Float64[]
@@ -66,7 +74,7 @@ end
 
 # ╔═╡ a10f12d1-2b9f-4b28-adf1-dbc4274bca11
 begin
-	function histogram_comparison(Z_prim, Z_scnd)
+	function histogram_comparison(Z_prim, Z_scnd, threshold=0.25)
 		h_prim = fit(Histogram, Z_prim, -0.5:1:255.5)
 		h_scnd = fit(Histogram, Z_scnd, -0.5:1:255.5)
 	
@@ -75,22 +83,18 @@ begin
 	
 		diff = sum(abs.(prob_prim - prob_scnd))
 
-		if(diff < 0.25) return false
+		if(diff < threshold) return false
 		else return true
 		end
 	end
 
-	histogram_comparison(Z_prim, Z_scnd)
-end
-
-# ╔═╡ 2ef20047-ebb4-45f6-9d9b-bd35e8036ae8
-begin
 	function compression_detection(img)
 		Z_prim, Z_scnd = centers_corners_diff(img)
 		return histogram_comparison(Z_prim, Z_scnd)
 	end
 
-	compression_detection(load("data/raw/grey02.png"))
+	println(histogram_comparison(Z_prim, Z_scnd))
+	println(compression_detection(load("data/raw/grey02.png")))
 end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
@@ -2296,7 +2300,6 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╠═aa3d3d10-e9f7-11f1-a0f8-a141f27bd5c8
 # ╠═b3356289-4dcf-4dc4-8d48-6d74f695c7a8
 # ╠═a10f12d1-2b9f-4b28-adf1-dbc4274bca11
-# ╠═2ef20047-ebb4-45f6-9d9b-bd35e8036ae8
 # ╠═191f661f-415e-43a6-9134-879fe607912a
 # ╟─00000000-0000-0000-0000-000000000001
 # ╟─00000000-0000-0000-0000-000000000002
