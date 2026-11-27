@@ -102,7 +102,7 @@ begin
 	end
 	
 	dct_blocks = dct.(blocks)
-	dct_blocks = [round.(Int, m) for m in dct_blocks]
+	dct_blocks_rounded = [round.(Int, m) for m in dct_blocks]
 end
 
 # ╔═╡ 784a3781-f5ad-4787-b6f7-f3eabc692f2f
@@ -114,20 +114,20 @@ begin
 		end
 		return extracted
 	end
-	histogram(one_position(dct_blocks, 1, 1), label="DC (1, 1)", color="blue")
+	histogram(one_position(dct_blocks_rounded, 1, 1), label="DC (1, 1)", color="blue")
 end
 
 # ╔═╡ e349b19d-a278-4671-a28b-f498e3de8418
 begin
-    histogram(one_position(dct_blocks, 2, 1), bins = -100.5:1:100.5, xlim = (-100, 100), label = "AC (2,1)")
+    histogram(one_position(dct_blocks_rounded, 2, 1), bins = -100.5:1:100.5, xlim = (-100, 100), label = "AC (2,1)")
 end
 
 # ╔═╡ b0007f70-bdb4-4d78-92b6-80dafbcaae07
 begin
 	xlim = (-10, 10)
-	histogram(one_position(dct_blocks, 2, 1), bins = -100.5:1:100.5, xlim = xlim, label = "AC (2,1)")
-	histogram!(one_position(dct_blocks, 1, 3), bins = -100.5:1:100.5, xlim = xlim, label = "AC (3,5)")
-	histogram!(one_position(dct_blocks, 2, 3), bins = -100.5:1:100.5, xlim = xlim, label = "AC (2,3)")
+	histogram(one_position(dct_blocks_rounded, 2, 1), bins = -100.5:1:100.5, xlim = xlim, label = "AC (2,1)")
+	histogram!(one_position(dct_blocks_rounded, 1, 3), bins = -100.5:1:100.5, xlim = xlim, label = "AC (3,5)")
+	histogram!(one_position(dct_blocks_rounded, 2, 3), bins = -100.5:1:100.5, xlim = xlim, label = "AC (2,3)")
 end
 
 # ╔═╡ 35fb2792-d5b1-46c5-9b45-ef0c0087e936
@@ -160,18 +160,50 @@ end
 
 # ╔═╡ 408f2702-e0fb-4349-87c5-04694df9c09e
 begin
+	function D(m)
+		if m in [1, 5] return 2
+		elseif m in [3, 7] return 2 * cos(π / 4)
+		else return 2 * cos(π / 4) * cos(π / 8)
+		end
+	end
+
+	function B(m, n)
+		return D(m) * D(n)
+	end
+	
+	function Gauss(x, m, n)
+		Z = 1
+		if abs(x) > B(m, n)
+			return 0
+		else 
+			return exp(-6 * x^2 / Z)
+		end
+	end
+	
 	l = 50
 	r = 95
 	L = zeros(Float64, r - l + 1)
-	for Q in l:r
+	for Q in l:l+2
 		qs = quantization_table(Q, base)
-		L[Q - l + 1] = 0
-		for i in 1:8
-			for j in 1:8
-				
+		for m in 1:8
+			for n in 1:8
+				b = B(m, n)
+				for dct_block in dct_blocks
+					k_low = ceil((dct_block[m, n] - B(m, n)) / qs[m, n])
+					k_high = floor((dct_block[m, n] + B(m, n)) / qs[m, n])
+
+					L_new = 0
+					for k in k_low:k_high
+							L_new += Gauss(dct_block[m, n] - k * qs[m, n], m, n)
+					end
+					L[Q - l + 1] += log(L_new)
+				end
+				L[Q - l + 1] += length(dct_blocks) * log(qs[m, n])
 			end
 		end
 	end
+
+	Q_hat = argmax(L) + l - 1
 end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
