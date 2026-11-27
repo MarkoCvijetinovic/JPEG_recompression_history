@@ -6,60 +6,10 @@ using InteractiveUtils
 
 # ╔═╡ aa3d3d10-e9f7-11f1-a0f8-a141f27bd5c8
 begin
-	using FileIO, Images, PaddedViews
+	using FileIO, Images, PaddedViews, Plots, StatsBase
 
-	img = load("data/grey01.png")
+	img = load("data/raw/grey01.png")
 	img_original = img
-	
-	h, w = size(img)
-	h = cld(h, 8) * 8
-	w = cld(w, 8) * 8
-	
-	target_size = (h, w)
-	img = collect(PaddedView(zero(eltype(img)), img, target_size))	
-	img = 255 .* Float64.(img)
-	img_original
-end
-
-# ╔═╡ f35b381b-b532-485c-b273-c6fa1dd3ba31
-begin
-	using Plots
-
-	Z_prim = Float64[]
-	Z_scnd = Float64[]
-	
-	for i in 1:(h÷8-1)
-		i0 = (i-1) * 8 + 1
-		for j in 1:(w÷8-1)
-			j0 = (j-1) * 8 + 1 
-			A = img[i0 + 3, j0 + 3]
-			B = img[i0 + 4, j0 + 3]
-			C = img[i0 + 3, j0 + 4]
-			D = img[i0 + 4, j0 + 4]
-			push!(Z_prim, abs(A - B - C + D))
-
-			E = img[i0 + 7, j0 + 7]
-			F = img[i0 + 8, j0 + 7]
-			G = img[i0 + 7, j0 + 8]
-			H = img[i0 + 8, j0 + 8]
-			push!(Z_scnd, abs(E - F - G + H))
-		end
-	end
-
-	histogram(Z_scnd, label="Corner diff", xlim=(0, 30), color="red")
-	histogram!(Z_prim, label="Center diff", xlim=(0, 30), color="green")
-end
-
-# ╔═╡ 061f2c45-3a12-43c4-8026-7882258eb23c
-begin
-	using StatsBase
-	h_prim = fit(Histogram, Z_prim, -0.5:1:255.5)
-	h_scnd = fit(Histogram, Z_scnd, -0.5:1:255.5)
-
-	prob_prim = h_prim.weights / sum(h_prim.weights)
-	prob_scnd = h_scnd.weights / sum(h_scnd.weights)
-
-	diff = sum(abs.(prob_prim - prob_scnd))
 end
 
 # ╔═╡ 191f661f-415e-43a6-9134-879fe607912a
@@ -71,6 +21,76 @@ begin
 	dct_blocks = dct.(blocks)
 
 	
+end
+
+# ╔═╡ b3356289-4dcf-4dc4-8d48-6d74f695c7a8
+begin
+	function centers_corners_diff(img0)
+		img = img0
+		h, w = size(img)
+		h = cld(h, 8) * 8
+		w = cld(w, 8) * 8
+		
+		target_size = (h, w)
+		img = collect(PaddedView(zero(eltype(img)), img, target_size))	
+		img = 255 .* Float64.(img)
+		
+		Z_prim = Float64[]
+		Z_scnd = Float64[]
+		
+		for i in 1:(h÷8-1)
+			i0 = (i-1) * 8 + 1
+			for j in 1:(w÷8-1)
+				j0 = (j-1) * 8 + 1 
+				A = img[i0 + 3, j0 + 3]
+				B = img[i0 + 4, j0 + 3]
+				C = img[i0 + 3, j0 + 4]
+				D = img[i0 + 4, j0 + 4]
+				push!(Z_prim, abs(A - B - C + D))
+	
+				E = img[i0 + 7, j0 + 7]
+				F = img[i0 + 8, j0 + 7]
+				G = img[i0 + 7, j0 + 8]
+				H = img[i0 + 8, j0 + 8]
+				push!(Z_scnd, abs(E - F - G + H))
+			end
+		end
+
+		return Z_prim, Z_scnd
+	end
+
+	Z_prim, Z_scnd = centers_corners_diff(img)
+	histogram(Z_scnd, label="Corner diff", xlim=(0, 30), color="red")
+	histogram!(Z_prim, label="Center diff", xlim=(0, 30), color="green")
+end
+
+# ╔═╡ a10f12d1-2b9f-4b28-adf1-dbc4274bca11
+begin
+	function histogram_comparison(Z_prim, Z_scnd)
+		h_prim = fit(Histogram, Z_prim, -0.5:1:255.5)
+		h_scnd = fit(Histogram, Z_scnd, -0.5:1:255.5)
+	
+		prob_prim = h_prim.weights / sum(h_prim.weights)
+		prob_scnd = h_scnd.weights / sum(h_scnd.weights)
+	
+		diff = sum(abs.(prob_prim - prob_scnd))
+
+		if(diff < 0.25) return false
+		else return true
+		end
+	end
+
+	histogram_comparison(Z_prim, Z_scnd)
+end
+
+# ╔═╡ 2ef20047-ebb4-45f6-9d9b-bd35e8036ae8
+begin
+	function compression_detection(img)
+		Z_prim, Z_scnd = centers_corners_diff(img)
+		return histogram_comparison(Z_prim, Z_scnd)
+	end
+
+	compression_detection(load("data/raw/grey02.png"))
 end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
@@ -2274,8 +2294,9 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 
 # ╔═╡ Cell order:
 # ╠═aa3d3d10-e9f7-11f1-a0f8-a141f27bd5c8
-# ╠═f35b381b-b532-485c-b273-c6fa1dd3ba31
-# ╠═061f2c45-3a12-43c4-8026-7882258eb23c
+# ╠═b3356289-4dcf-4dc4-8d48-6d74f695c7a8
+# ╠═a10f12d1-2b9f-4b28-adf1-dbc4274bca11
+# ╠═2ef20047-ebb4-45f6-9d9b-bd35e8036ae8
 # ╠═191f661f-415e-43a6-9134-879fe607912a
 # ╟─00000000-0000-0000-0000-000000000001
 # ╟─00000000-0000-0000-0000-000000000002
