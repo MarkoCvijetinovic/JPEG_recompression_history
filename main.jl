@@ -6,33 +6,19 @@ using InteractiveUtils
 
 # ╔═╡ aa3d3d10-e9f7-11f1-a0f8-a141f27bd5c8
 begin
-	using FileIO, Images, PaddedViews, Plots, StatsBase
+	using FileIO, Images, PaddedViews, Plots, StatsBase, FFTW
 
 	img = load("data/raw/grey01.png")
 	img_original = img
-end
-
-# ╔═╡ 191f661f-415e-43a6-9134-879fe607912a
-begin
-	using FFTW
-
-	
-	blocks = [@view img[r:r+7, c:c+7] for r in 1:8:size(img, 1), c in 1:8:size(img, 2)]
-	dct_blocks = dct.(blocks)
-
-	
 end
 
 # ╔═╡ b3356289-4dcf-4dc4-8d48-6d74f695c7a8
 begin
 	function resize_img(img0)
 		img = img0
-		h, w = size(img)
-		h = cld(h, 8) * 8
-		w = cld(w, 8) * 8
-
-		target_size = (h, w)
-		img = collect(PaddedView(zero(eltype(img)), img, target_size))	
+		h = fld(size(img, 1), 8) * 8
+		w = fld(size(img, 2), 8) * 8
+		img = img[1:h, 1:w]
 
 		if maximum(img) <= 1 
 			img = 255 .* Float64.(img)
@@ -74,27 +60,118 @@ end
 
 # ╔═╡ a10f12d1-2b9f-4b28-adf1-dbc4274bca11
 begin
-	function histogram_comparison(Z_prim, Z_scnd, threshold=0.25)
+	function histogram_diff(Z_prim, Z_scnd)
 		h_prim = fit(Histogram, Z_prim, -0.5:1:255.5)
 		h_scnd = fit(Histogram, Z_scnd, -0.5:1:255.5)
 	
 		prob_prim = h_prim.weights / sum(h_prim.weights)
 		prob_scnd = h_scnd.weights / sum(h_scnd.weights)
 	
-		diff = sum(abs.(prob_prim - prob_scnd))
+		return sum(abs.(prob_prim - prob_scnd))
+	end
 
-		if(diff < threshold) return false
-		else return true
+	function no_compression_detection(img, threshold=0.25)
+		Z_prim, Z_scnd = centers_corners_diff(img)
+		diff = histogram_diff(Z_prim, Z_scnd)
+
+		if diff < threshold return true
+		else return false
 		end
 	end
 
-	function compression_detection(img)
-		Z_prim, Z_scnd = centers_corners_diff(img)
-		return histogram_comparison(Z_prim, Z_scnd)
-	end
+	println(histogram_diff(Z_prim, Z_scnd))
+	println(no_compression_detection(load("data/raw/grey01.png")))
+end
 
-	println(histogram_comparison(Z_prim, Z_scnd))
-	println(compression_detection(load("data/raw/grey02.png")))
+# ╔═╡ 191f661f-415e-43a6-9134-879fe607912a
+begin
+	blocks = []
+	
+	res_img, h, w = resize_img(img)
+	for i in 1:(h ÷ 8)
+		i0 = (i-1) * 8 + 1
+		for j in 1:(w ÷ 8)
+			j0 = (j-1) * 8 + 1
+			block = res_img[i0:i0+7, j0:j0+7]
+
+			if minimum(block) < 0.5 continue end
+			if maximum(block) > 254.5 continue end
+			if maximum(block) - minimum(block) < 0.5 continue end
+			push!(blocks, block)
+		end
+	end
+	
+	dct_blocks = dct.(blocks)
+	dct_blocks = [round.(Int, m) for m in dct_blocks]
+end
+
+# ╔═╡ 784a3781-f5ad-4787-b6f7-f3eabc692f2f
+begin
+	function one_position(dct_blocks, m, n)
+		extracted = Integer[]
+		for dct_block in dct_blocks
+			push!(extracted, dct_block[m, n])
+		end
+		return extracted
+	end
+	histogram(one_position(dct_blocks, 1, 1), label="DC (1, 1)", color="blue")
+end
+
+# ╔═╡ e349b19d-a278-4671-a28b-f498e3de8418
+begin
+    histogram(one_position(dct_blocks, 2, 1), bins = -100.5:1:100.5, xlim = (-100, 100), label = "AC (2,1)")
+end
+
+# ╔═╡ b0007f70-bdb4-4d78-92b6-80dafbcaae07
+begin
+	xlim = (-10, 10)
+	histogram(one_position(dct_blocks, 2, 1), bins = -100.5:1:100.5, xlim = xlim, label = "AC (2,1)")
+	histogram!(one_position(dct_blocks, 1, 3), bins = -100.5:1:100.5, xlim = xlim, label = "AC (3,5)")
+	histogram!(one_position(dct_blocks, 2, 3), bins = -100.5:1:100.5, xlim = xlim, label = "AC (2,3)")
+end
+
+# ╔═╡ 35fb2792-d5b1-46c5-9b45-ef0c0087e936
+begin
+	base = [
+			  [16, 11, 10, 16,  24,  40,  51,  61],
+			  [12, 12, 14, 19,  26,  58,  60,  55],
+			  [14, 13, 16, 24,  40,  57,  69,  56],
+			  [14, 17, 22, 29,  51,  87,  80,  62],
+			  [18, 22, 37, 56,  68, 109, 103,  77],
+			  [24, 35, 55, 64,  81, 104, 113,  92],
+			  [49, 64, 78, 87, 103, 121, 120, 101],
+			  [72, 92, 95, 98, 112, 100, 103,  99]
+		]
+	
+	function quantization_table(Q, base)
+		s = 200 - 2 * Q
+		t = zeros(Integer, 8, 8)
+		
+		for i in 1:8
+			for j in 1:8
+				t[i, j] = floor((s * base[i][j] + 50) / 100)
+			end
+		end
+
+		return t
+	end
+	quantization_table(55, base)
+end
+
+# ╔═╡ 408f2702-e0fb-4349-87c5-04694df9c09e
+begin
+	l = 50
+	r = 95
+	L = zeros(Float64, r - l + 1)
+	for Q in l:r
+		qs = quantization_table(Q, base)
+		L[Q - l + 1] = 0
+		for i in 1:8
+			for j in 1:8
+				
+			end
+		end
+	end
 end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
@@ -2301,5 +2378,10 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╠═b3356289-4dcf-4dc4-8d48-6d74f695c7a8
 # ╠═a10f12d1-2b9f-4b28-adf1-dbc4274bca11
 # ╠═191f661f-415e-43a6-9134-879fe607912a
+# ╠═784a3781-f5ad-4787-b6f7-f3eabc692f2f
+# ╠═e349b19d-a278-4671-a28b-f498e3de8418
+# ╠═b0007f70-bdb4-4d78-92b6-80dafbcaae07
+# ╠═35fb2792-d5b1-46c5-9b45-ef0c0087e936
+# ╠═408f2702-e0fb-4349-87c5-04694df9c09e
 # ╟─00000000-0000-0000-0000-000000000001
 # ╟─00000000-0000-0000-0000-000000000002
