@@ -102,11 +102,11 @@ begin
 			end
 		end
 		
-		return dct.(blocks)
+		dct_blocks = dct.(blocks)
+		return [round.(Int, m) for m in dct_blocks]
 	end
 
 	dct_blocks = create_dct_blocks(img)
-	dct_blocks_rounded = [round.(Int, m) for m in dct_blocks]
 end
 
 # ╔═╡ 784a3781-f5ad-4787-b6f7-f3eabc692f2f
@@ -118,15 +118,15 @@ begin
 		end
 		return extracted
 	end
-	histogram(one_position(dct_blocks_rounded, 2, 1), bins = -100.5:1:100.5, xlim = (-100, 100), label = "AC (2,1)")
+	histogram(one_position(dct_blocks, 2, 1), bins = -100.5:1:100.5, xlim = (-100, 100), label = "AC (2,1)")
 end
 
 # ╔═╡ b0007f70-bdb4-4d78-92b6-80dafbcaae07
 begin
-	xlim = (-10, 10)
-	histogram(one_position(dct_blocks_rounded, 2, 1), bins = -100.5:1:100.5, xlim = xlim, label = "AC (2,1)")
-	histogram!(one_position(dct_blocks_rounded, 1, 3), bins = -100.5:1:100.5, xlim = xlim, label = "AC (3,5)")
-	histogram!(one_position(dct_blocks_rounded, 2, 3), bins = -100.5:1:100.5, xlim = xlim, label = "AC (2,3)")
+	xlim = (-20, 20)
+	histogram(one_position(dct_blocks, 2, 1), bins = -100.5:1:100.5, xlim = xlim, label = "AC (2,1)")
+	histogram!(one_position(dct_blocks, 1, 3), bins = -100.5:1:100.5, xlim = xlim, label = "AC (1,3)")
+	histogram!(one_position(dct_blocks, 2, 3), bins = -100.5:1:100.5, xlim = xlim, label = "AC (2,3)")
 end
 
 
@@ -228,7 +228,6 @@ begin
 
 	function estimate_quality_factor(img, l=50, r=95)
 		dct_blocks = create_dct_blocks(img)
-		dct_blocks = [round.(Int, m) for m in dct_blocks]
 		
 		L = zeros(Float64, r - l + 1)
 		for Q in l:r
@@ -258,19 +257,47 @@ begin
 	plot(p1, p2, p3, p4, p5)
 end
 
-# ╔═╡ db373cb5-db81-4f1f-9e80-2cd3950478de
+# ╔═╡ 92cca692-2f82-48f5-a819-d21dffb4f197
 begin
-	Q6, p6 = estimate_quality_factor(load("data/gen/train01_60_70.png"))
-	Q7, p7 = estimate_quality_factor(load("data/gen/train01_60_80.png"))
-	Q8, p8 = estimate_quality_factor(load("data/gen/train01_60_90.png"))
-	Q9, p9 = estimate_quality_factor(load("data/gen/train01_60_50.png"))
+	function q_histogram(img, title="", xlim=(-50, 50), yscale = :log2)
+		dct_blocks = create_dct_blocks(img)
+		histogram(one_position(dct_blocks, 2, 1), bins = -100.5:1:100.5, xlim = xlim, label = "AC (2, 1)", title=title, yscale = yscale)
+		histogram!(one_position(dct_blocks, 1, 2), bins = -100.5:1:100.5, xlim = xlim, label = "AC (1, 2)", title=title, yscale = yscale)
+		  return histogram!(one_position(dct_blocks, 2, 2), bins = -100.5:1:100.5, xlim = xlim, label = "AC (2, 2)", title=title, yscale = yscale)
+	end
 
-	println(Q6)
-	println(Q7)
-	println(Q8)
-	println(Q9)
+	function double_compression_comparison(Q1, Q2)
+		h1 = q_histogram(load("data/gen/train01_$Q1.png"), "$Q1")
+		h2 = q_histogram(load("data/gen/train01_$Q2.png"), "$Q2")
+		h3 = q_histogram(load("data/gen/train01_$(Q1)_$Q2.png"), "$(Q1)_$Q2")
+		return h1, h2, h3
+	end
 
-	plot(p6, p7, p8, p9)
+	h1, h2, h3 = double_compression_comparison(70, 80)
+	plot(h1, h2, h3)
+end
+
+# ╔═╡ 95aabb25-91e8-4837-b5a1-394e87a13c85
+begin
+	target_img = load("data/gen/train01_60_70.png")
+	Q, _ = estimate_quality_factor(target_img)
+end
+
+# ╔═╡ d6f6405f-763d-4708-8ec8-9914996dd86b
+begin
+	qs = quantization_table(Q, base)
+
+	m = 2
+	n = 1
+	q = qs[m, n]
+	
+	data = one_position(dct_blocks, m, n)
+	h = fit(Histogram, data, -100.5:1:100.5)
+	counts = h.weights
+	edges = h.edges[1]
+
+	coeffs = one_position(dct_blocks, m, n)
+	lambda = length(coeffs) / sum(abs, coeffs)
 end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
@@ -2499,6 +2526,8 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╠═b0007f70-bdb4-4d78-92b6-80dafbcaae07
 # ╠═35fb2792-d5b1-46c5-9b45-ef0c0087e936
 # ╠═408f2702-e0fb-4349-87c5-04694df9c09e
-# ╠═db373cb5-db81-4f1f-9e80-2cd3950478de
+# ╠═92cca692-2f82-48f5-a819-d21dffb4f197
+# ╠═95aabb25-91e8-4837-b5a1-394e87a13c85
+# ╠═d6f6405f-763d-4708-8ec8-9914996dd86b
 # ╟─00000000-0000-0000-0000-000000000001
 # ╟─00000000-0000-0000-0000-000000000002
