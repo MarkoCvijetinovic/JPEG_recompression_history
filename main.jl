@@ -240,22 +240,14 @@ begin
 			end
 		end
 		Q_hat = argmax(L) + l - 1
-		return Q_hat, plot(l:r, L, xlabel="Q")
+		# p = plot(l:r, L, xlabel="Q")
+		return Q_hat
 	end
+
+	imgs = [load("data/gen/train01_$(Q).png") for Q in 50:5:95]
+	Qs = [estimate_quality_factor(img) for img in imgs]
 	
-	Q1, p1 = estimate_quality_factor(load("data/gen/train01_50.png"))
-	Q2, p2 = estimate_quality_factor(load("data/gen/train01_60.png"))
-	Q3, p3 = estimate_quality_factor(load("data/gen/train01_70.png"))
-	Q4, p4 = estimate_quality_factor(load("data/gen/train01_80.png"))
-	Q5, p5 = estimate_quality_factor(load("data/gen/train01_90.png"))
-
-	println(Q1)
-	println(Q2)
-	println(Q3)
-	println(Q4)
-	println(Q5)
-
-	plot(p1, p2, p3, p4, p5)
+	println(Qs)
 end
 
 # ╔═╡ 92cca692-2f82-48f5-a819-d21dffb4f197
@@ -287,50 +279,74 @@ begin
 		h2 = q_histogram(load("data/gen/train01_$Q2.png"), "$Q2", qs = quantization_table(Q2))
 
 		double_compressed_img = load("data/gen/train01_$(Q1)_$Q2.png")
-		Q_est, _ = estimate_quality_factor(double_compressed_img)
+		Q_est = estimate_quality_factor(double_compressed_img)
 		h3 = q_histogram(double_compressed_img, qs = quantization_table(Q_est))
 		return h1, h2, h3
 	end
 
 	
-	h1, h2, h3 = double_compression_comparison(60, 80)
+	h1, h2, h3 = double_compression_comparison(60, 70)
 	plot(h1, h2, h3)
-end
-
-# ╔═╡ 95aabb25-91e8-4837-b5a1-394e87a13c85
-begin
-	target_img = load("data/gen/train01_70_80.png")
-	Q, _ = estimate_quality_factor(target_img)
 end
 
 # ╔═╡ d6f6405f-763d-4708-8ec8-9914996dd86b
 begin
-	qs = quantization_table(Q)
-
-	m = 1
-	n = 2
-	q = qs[m, n]
+	function smoothness_score_(dct_blocks, qs, m, n)
+		q = qs[m, n]
+		data = one_position(dct_blocks, m, n)
+		h = fit(Histogram, data, -100.5:1:100.5)
+		counts = h.weights
+		
+		coeffs = one_position(dct_blocks, m, n)
+		λ = length(coeffs) / sum(abs, coeffs)
 	
-	data = one_position(dct_blocks, m, n)
-	h = fit(Histogram, data, -100.5:1:100.5)
-	counts = h.weights
-	edges = h.edges[1]
+		K = Integer(floor(100 / q))
+		  output = zeros(Float64, K)
+		  estimate = zeros(Float64, K)
+		for k in 1:K
+			output[k] = count(x -> abs(abs(x) - k*q) < q/2, data)
+			#pk = exp(-λ * (k - 0.5) * q) - exp(-λ * (k + 0.5) * q)
+			#estimate[k] = length(coeffs) * pk 
+		end
 
-	coeffs = one_position(dct_blocks, m, n)
-	λ = length(coeffs) / sum(abs, coeffs)
-
-	K = Integer(floor(100 / q))
-	  output = zeros(Float64, K)
-	  estimate = zeros(Float64, K)
-	for k = 1:K
-		output[k] = count(x -> abs(abs(x) - k*q) < q/2, data)
-		pk = exp(-λ * (k - 0.5) * q) - exp(-λ * (k + 0.5) * q)
-		estimate[k] = length(coeffs) * pk 
+		"""
+		p_output = plot(output)
+		p_estimate = plot(estimate)
+		plot(p_output, p_estimate)
+		"""
+		score = 0.0
+		eps = 0.5
+		for k in 2:(K-1)
+			var = 1 / (output[k-1] + eps) + 4 / (output[k] + eps) + 1 / (output[k+1] + eps)
+			r = (log(output[k-1] + eps) - 2 * log(output[k] + eps) + log(output[k+1] + eps)) / sqrt(var)
+			score += r^2
+		end
+		return score / (K - 2)
 	end
 
-	p_output = plot(output)
-	p_estimate = plot(estimate)
-	plot(p_output, p_estimate)
+	function smoothness_score(img, Q)
+		qs = quantization_table(Q)
+		dct_blocks = create_dct_blocks(img)
+		
+		score = smoothness_score_(dct_blocks, qs, 1, 2)
+		score += smoothness_score_(dct_blocks, qs, 2, 1)
+		score += smoothness_score_(dct_blocks, qs, 2, 2)
+		return score
+	end
+	
+	scores = [smoothness_score(img, Q) for (img, Q) in zip(imgs, Qs)]
+	println(scores)
+end
+
+# ╔═╡ 04596093-f938-40cd-be36-bc148651e1a4
+begin
+	imgs_twice = [load("data/gen/train01_60_$(Q).png") for Q in 50:10:95]
+
+	Qs_twice = [estimate_quality_factor(img) for img in imgs_twice]
+
+	println(Qs_twice)
+	scores_twice = [smoothness_score(img, Q) for (img, Q) in zip(imgs_twice, Qs_twice)]
+	println(scores_twice)
 end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
@@ -2560,7 +2576,7 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╠═35fb2792-d5b1-46c5-9b45-ef0c0087e936
 # ╠═408f2702-e0fb-4349-87c5-04694df9c09e
 # ╠═92cca692-2f82-48f5-a819-d21dffb4f197
-# ╠═95aabb25-91e8-4837-b5a1-394e87a13c85
 # ╠═d6f6405f-763d-4708-8ec8-9914996dd86b
+# ╠═04596093-f938-40cd-be36-bc148651e1a4
 # ╟─00000000-0000-0000-0000-000000000001
 # ╟─00000000-0000-0000-0000-000000000002
