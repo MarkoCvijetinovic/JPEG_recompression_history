@@ -6,7 +6,7 @@ using InteractiveUtils
 
 # ╔═╡ aa3d3d10-e9f7-11f1-a0f8-a141f27bd5c8
 begin
-	using FileIO, Images, PaddedViews, Plots, StatsBase, FFTW
+	using FileIO, Images, PaddedViews, Plots, StatsBase, FFTW, SpecialFunctions
 
 	img = load("data/raw/grey01.png")
 	img_original = img
@@ -171,39 +171,60 @@ begin
 		return D(m) * D(n)
 	end
 	
-	function Gauss(x, m, n)
-		Z = 1
-		if abs(x) > B(m, n)
+	function Gauss(x, b)
+		Z = sqrt(π / 6) * erf(sqrt(6) * b)
+		if abs(x) > b
 			return 0
 		else 
 			return exp(-6 * x^2 / Z)
 		end
 	end
-	
-	l = 50
-	r = 95
-	L = zeros(Float64, r - l + 1)
-	for Q in l:l+2
-		qs = quantization_table(Q, base)
-		for m in 1:8
-			for n in 1:8
-				b = B(m, n)
-				for dct_block in dct_blocks
-					k_low = ceil((dct_block[m, n] - B(m, n)) / qs[m, n])
-					k_high = floor((dct_block[m, n] + B(m, n)) / qs[m, n])
 
-					L_new = 0
-					for k in k_low:k_high
-							L_new += Gauss(dct_block[m, n] - k * qs[m, n], m, n)
-					end
-					L[Q - l + 1] += log(L_new)
-				end
-				L[Q - l + 1] += length(dct_blocks) * log(qs[m, n])
-			end
+	function block_contribution(Y, b, q)		
+		k_low = ceil(Int, (Y - b) / q)
+		k_high = floor(Int, (Y + b) / q)
+
+		L_block = 0
+		for k in k_low:k_high
+			L_block += Gauss(Y - k * q, b) 
 		end
+		return L_block
 	end
 
-	Q_hat = argmax(L) + l - 1
+	function cell_contribution(dct_blocks, qs, m, n, eps=0.0001)
+		b = B(m, n)
+		q = qs[m, n]
+
+		L_cell = 0.0
+		saved_blocks = Dict{Int, Float64}()
+		for dct_block in dct_blocks
+			Y = dct_block[m, n]
+			d = mod(Y, q)
+			
+			if !haskey(saved_blocks, d)
+				saved_blocks[d] = block_contribution(Y, b, q)
+			end
+			L_cell += log(max(saved_blocks[d], eps))
+		end
+		L_cell += length(dct_blocks) * log(q)
+		return L_cell
+	end
+
+	function estimate_quality_factor(dct_blocks, l=50, r=95)
+		L = zeros(Float64, r - l + 1)
+		for Q in l:r
+			qs = quantization_table(Q, base)
+			for m in 1:8
+				for n in 1:8
+					L[Q - l + 1] += cell_contribution(dct_blocks, qs, m, n)
+				end
+			end
+		end
+		Q_hat = argmax(L) + l - 1
+		return Q_hat
+	end
+	
+	estimate_quality_factor(dct_blocks_rounded)	
 end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
@@ -214,6 +235,7 @@ FileIO = "5789e2e9-d7fb-5bc7-8068-2c6fae9b9549"
 Images = "916415d5-f1e6-5110-898d-aaa5f9f070e0"
 PaddedViews = "5432bcbf-9aad-5242-b902-cca2824c8663"
 Plots = "91a5bcdd-55d7-5caf-9e0b-520d859cae80"
+SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
 StatsBase = "2913bbd2-ae8a-5f71-8c99-4fb6c76f3a91"
 
 [compat]
@@ -222,6 +244,7 @@ FileIO = "~1.20.0"
 Images = "~0.26.2"
 PaddedViews = "~0.5.12"
 Plots = "~1.41.7"
+SpecialFunctions = "~2.9.1"
 StatsBase = "~0.34.13"
 """
 
@@ -231,7 +254,7 @@ PLUTO_MANIFEST_TOML_CONTENTS = """
 
 julia_version = "1.13.3"
 manifest_format = "2.1"
-project_hash = "a5f2d1f734a26cd954bc31d23f709ec3223f7b38"
+project_hash = "dd2b49b8dadd6bcb3688ca66f0a04fd7c8984d9a"
 
 [[deps.AbstractFFTs]]
 deps = ["LinearAlgebra"]
@@ -460,12 +483,10 @@ git-tree-sha1 = "96fce5c80e0834e96ab6d24fb384fd945c9cb2d4"
 registries = "General"
 uuid = "c3611d14-8923-5661-9e6a-0046d554d3a4"
 version = "0.11.2"
+weakdeps = ["SpecialFunctions"]
 
     [deps.ColorVectorSpace.extensions]
     SpecialFunctionsExt = "SpecialFunctions"
-
-    [deps.ColorVectorSpace.weakdeps]
-    SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
 
 [[deps.Colors]]
 deps = ["ColorTypes", "FixedPointNumbers", "LinearAlgebra", "Reexport"]
@@ -1423,6 +1444,13 @@ deps = ["Artifacts", "Libdl"]
 uuid = "458c3c95-2e84-50aa-8efc-19380b2a3a95"
 version = "3.5.8+0"
 
+[[deps.OpenSpecFun_jll]]
+deps = ["Artifacts", "CompilerSupportLibraries_jll", "JLLWrappers", "Libdl"]
+git-tree-sha1 = "1346c9208249809840c91b26703912dff463d335"
+registries = "General"
+uuid = "efe28fd5-8261-553b-a9e1-b2916fc3738e"
+version = "0.5.6+0"
+
 [[deps.Opus_jll]]
 deps = ["Artifacts", "JLLWrappers", "Libdl"]
 git-tree-sha1 = "e2bb57a313a74b8104064b7efd01406c0a50d2ff"
@@ -1841,6 +1869,17 @@ version = "1.2.3"
 deps = ["Libdl", "LinearAlgebra", "Random", "Serialization", "SuiteSparse_jll"]
 uuid = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 version = "1.13.0"
+
+[[deps.SpecialFunctions]]
+deps = ["IrrationalConstants", "LogExpFunctions", "OpenLibm_jll", "OpenSpecFun_jll"]
+git-tree-sha1 = "88ef0d98204515bc53dd4aaea5f7788882d1b66c"
+registries = "General"
+uuid = "276daf66-3868-5448-9aa4-cd146d93841b"
+version = "2.9.1"
+weakdeps = ["ChainRulesCore"]
+
+    [deps.SpecialFunctions.extensions]
+    SpecialFunctionsChainRulesCoreExt = "ChainRulesCore"
 
 [[deps.StackViews]]
 deps = ["OffsetArrays"]
