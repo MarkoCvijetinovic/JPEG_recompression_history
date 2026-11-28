@@ -85,23 +85,27 @@ end
 
 # ╔═╡ 191f661f-415e-43a6-9134-879fe607912a
 begin
-	blocks = []
+	function create_dct_blocks(img)
+		blocks = []
+		res_img, h, w = resize_img(img)
+		
+		for i in 1:(h ÷ 8)
+			i0 = (i-1) * 8 + 1
+			for j in 1:(w ÷ 8)
+				j0 = (j-1) * 8 + 1
+				block = res_img[i0:i0+7, j0:j0+7]
 	
-	res_img, h, w = resize_img(img)
-	for i in 1:(h ÷ 8)
-		i0 = (i-1) * 8 + 1
-		for j in 1:(w ÷ 8)
-			j0 = (j-1) * 8 + 1
-			block = res_img[i0:i0+7, j0:j0+7]
-
-			if minimum(block) < 0.5 continue end
-			if maximum(block) > 254.5 continue end
-			if maximum(block) - minimum(block) < 0.5 continue end
-			push!(blocks, block)
+				if minimum(block) < 0.5 continue end
+				if maximum(block) > 254.5 continue end
+				if maximum(block) - minimum(block) < 0.5 continue end
+				push!(blocks, block)
+			end
 		end
+		
+		return dct.(blocks)
 	end
-	
-	dct_blocks = dct.(blocks)
+
+	dct_blocks = create_dct_blocks(img)
 	dct_blocks_rounded = [round.(Int, m) for m in dct_blocks]
 end
 
@@ -114,12 +118,7 @@ begin
 		end
 		return extracted
 	end
-	histogram(one_position(dct_blocks_rounded, 1, 1), label="DC (1, 1)", color="blue")
-end
-
-# ╔═╡ e349b19d-a278-4671-a28b-f498e3de8418
-begin
-    histogram(one_position(dct_blocks_rounded, 2, 1), bins = -100.5:1:100.5, xlim = (-100, 100), label = "AC (2,1)")
+	histogram(one_position(dct_blocks_rounded, 2, 1), bins = -100.5:1:100.5, xlim = (-100, 100), label = "AC (2,1)")
 end
 
 # ╔═╡ b0007f70-bdb4-4d78-92b6-80dafbcaae07
@@ -129,6 +128,7 @@ begin
 	histogram!(one_position(dct_blocks_rounded, 1, 3), bins = -100.5:1:100.5, xlim = xlim, label = "AC (3,5)")
 	histogram!(one_position(dct_blocks_rounded, 2, 3), bins = -100.5:1:100.5, xlim = xlim, label = "AC (2,3)")
 end
+
 
 # ╔═╡ 35fb2792-d5b1-46c5-9b45-ef0c0087e936
 begin
@@ -176,7 +176,7 @@ begin
 		if abs(x) > b
 			return 0
 		else 
-			return exp(-6 * x^2 / Z)
+			return exp(-6 * x^2) / Z
 		end
 	end
 
@@ -191,7 +191,23 @@ begin
 		return L_block
 	end
 
-	function cell_contribution(dct_blocks, qs, m, n, eps=0.0001)
+	function block_contribution2(Y, b, q)	
+		Z = sqrt(π / 6) * erf(sqrt(6) * b)
+		k_low = ceil(Int, (Y - b - 0.5) / q)
+		k_high = floor(Int, (Y + b + 0.5) / q)
+		
+		L_block = 0
+		for k in k_low:k_high
+			a = max(-b, Y - 0.5 - k * q)
+			c = min(b, Y + 0.5 - k * q)
+			if a >= c continue end
+			
+			L_block += (π/6)^0.5 / (2*Z) * (erf(6^0.5 * c) - erf(6^0.5 * a))
+		end
+		return L_block
+	end
+
+	function cell_contribution(dct_blocks, qs, m, n, eps=1e-10)
 		b = B(m, n)
 		q = qs[m, n]
 
@@ -202,15 +218,18 @@ begin
 			d = mod(Y, q)
 			
 			if !haskey(saved_blocks, d)
-				saved_blocks[d] = block_contribution(Y, b, q)
+				saved_blocks[d] = block_contribution2(Y, b, q)
 			end
-			L_cell += log(max(saved_blocks[d], eps))
+			L_cell += log(saved_blocks[d] + eps)
 		end
 		L_cell += length(dct_blocks) * log(q)
 		return L_cell
 	end
 
-	function estimate_quality_factor(dct_blocks, l=50, r=95)
+	function estimate_quality_factor(img, l=50, r=95)
+		dct_blocks = create_dct_blocks(img)
+		dct_blocks = [round.(Int, m) for m in dct_blocks]
+		
 		L = zeros(Float64, r - l + 1)
 		for Q in l:r
 			qs = quantization_table(Q, base)
@@ -221,10 +240,37 @@ begin
 			end
 		end
 		Q_hat = argmax(L) + l - 1
-		return Q_hat
+		return Q_hat, plot(l:r, L, xlabel="Q")
 	end
 	
-	estimate_quality_factor(dct_blocks_rounded)	
+	Q1, p1 = estimate_quality_factor(load("data/gen/train01_50.png"))
+	Q2, p2 = estimate_quality_factor(load("data/gen/train01_60.png"))
+	Q3, p3 = estimate_quality_factor(load("data/gen/train01_70.png"))
+	Q4, p4 = estimate_quality_factor(load("data/gen/train01_80.png"))
+	Q5, p5 = estimate_quality_factor(load("data/gen/train01_90.png"))
+
+	println(Q1)
+	println(Q2)
+	println(Q3)
+	println(Q4)
+	println(Q5)
+
+	plot(p1, p2, p3, p4, p5)
+end
+
+# ╔═╡ db373cb5-db81-4f1f-9e80-2cd3950478de
+begin
+	Q6, p6 = estimate_quality_factor(load("data/gen/train01_60_70.png"))
+	Q7, p7 = estimate_quality_factor(load("data/gen/train01_60_80.png"))
+	Q8, p8 = estimate_quality_factor(load("data/gen/train01_60_90.png"))
+	Q9, p9 = estimate_quality_factor(load("data/gen/train01_60_50.png"))
+
+	println(Q6)
+	println(Q7)
+	println(Q8)
+	println(Q9)
+
+	plot(p6, p7, p8, p9)
 end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
@@ -2450,9 +2496,9 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╠═a10f12d1-2b9f-4b28-adf1-dbc4274bca11
 # ╠═191f661f-415e-43a6-9134-879fe607912a
 # ╠═784a3781-f5ad-4787-b6f7-f3eabc692f2f
-# ╠═e349b19d-a278-4671-a28b-f498e3de8418
 # ╠═b0007f70-bdb4-4d78-92b6-80dafbcaae07
 # ╠═35fb2792-d5b1-46c5-9b45-ef0c0087e936
 # ╠═408f2702-e0fb-4349-87c5-04694df9c09e
+# ╠═db373cb5-db81-4f1f-9e80-2cd3950478de
 # ╟─00000000-0000-0000-0000-000000000001
 # ╟─00000000-0000-0000-0000-000000000002
