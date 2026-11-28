@@ -132,7 +132,8 @@ end
 
 # ╔═╡ 35fb2792-d5b1-46c5-9b45-ef0c0087e936
 begin
-	base = [
+	function quantization_table(Q)
+		base = [
 			  [16, 11, 10, 16,  24,  40,  51,  61],
 			  [12, 12, 14, 19,  26,  58,  60,  55],
 			  [14, 13, 16, 24,  40,  57,  69,  56],
@@ -142,8 +143,8 @@ begin
 			  [49, 64, 78, 87, 103, 121, 120, 101],
 			  [72, 92, 95, 98, 112, 100, 103,  99]
 		]
-	
-	function quantization_table(Q, base)
+
+		
 		s = 200 - 2 * Q
 		t = zeros(Integer, 8, 8)
 		
@@ -155,7 +156,7 @@ begin
 
 		return t
 	end
-	quantization_table(55, base)
+	quantization_table(55)
 end
 
 # ╔═╡ 408f2702-e0fb-4349-87c5-04694df9c09e
@@ -207,7 +208,7 @@ begin
 		return L_block
 	end
 
-	function cell_contribution(dct_blocks, qs, m, n, eps=1e-10)
+	function cell_contribution(dct_blocks, qs, m, n, eps=1e-12)
 		b = B(m, n)
 		q = qs[m, n]
 
@@ -231,7 +232,7 @@ begin
 		
 		L = zeros(Float64, r - l + 1)
 		for Q in l:r
-			qs = quantization_table(Q, base)
+			qs = quantization_table(Q)
 			for m in 1:8
 				for n in 1:8
 					L[Q - l + 1] += cell_contribution(dct_blocks, qs, m, n)
@@ -259,36 +260,55 @@ end
 
 # ╔═╡ 92cca692-2f82-48f5-a819-d21dffb4f197
 begin
-	function q_histogram(img, title="", xlim=(-50, 50), yscale = :log2)
+	function q_histogram(img, title="", xlim=(-50, 50), yscale = :log2, bins = -100.5:1:100.5; qs = nothing)
 		dct_blocks = create_dct_blocks(img)
-		histogram(one_position(dct_blocks, 2, 1), bins = -100.5:1:100.5, xlim = xlim, label = "AC (2, 1)", title=title, yscale = yscale)
-		histogram!(one_position(dct_blocks, 1, 2), bins = -100.5:1:100.5, xlim = xlim, label = "AC (1, 2)", title=title, yscale = yscale)
-		  return histogram!(one_position(dct_blocks, 2, 2), bins = -100.5:1:100.5, xlim = xlim, label = "AC (2, 2)", title=title, yscale = yscale)
+		
+		if qs == nothing
+			histogram(one_position(dct_blocks, 2, 1), bins = bins, xlim = xlim, label = "AC (2, 1)", title=title, yscale = yscale)
+			histogram!(one_position(dct_blocks, 1, 2), bins = bins, xlim = xlim, label = "AC (1, 2)", title=title, yscale = yscale)
+			  return histogram!(one_position(dct_blocks, 2, 2), bins = bins, xlim = xlim, label = "AC (2, 2)", title=title, yscale = yscale)
+		else
+			q = qs[2, 1]
+			K = floor(Int, 100 / q)
+			histogram(one_position(dct_blocks, 2, 1), bins = (-K-0.5)*q:q:(K+0.5)*q, xlim = xlim, label = "AC (2, 1)", title=title, yscale = yscale)
+
+			q = qs[1, 2]
+			  K = floor(Int, 100 / q)
+			histogram!(one_position(dct_blocks, 1, 2), bins = (-K-0.5)*q:q:(K+0.5)*q, xlim = xlim, label = "AC (1, 2)", title=title, yscale = yscale)
+
+			q = qs[2, 2]
+			K = floor(Int, 100 / q)
+			  return histogram!(one_position(dct_blocks, 2, 2), bins = (-K-0.5)*q:q:(K+0.5)*q, xlim = xlim, label = "AC (2, 2)", title=title, yscale = yscale)
+		end
 	end
 
 	function double_compression_comparison(Q1, Q2)
-		h1 = q_histogram(load("data/gen/train01_$Q1.png"), "$Q1")
-		h2 = q_histogram(load("data/gen/train01_$Q2.png"), "$Q2")
-		h3 = q_histogram(load("data/gen/train01_$(Q1)_$Q2.png"), "$(Q1)_$Q2")
+		h1 = q_histogram(load("data/gen/train01_$Q1.png"), "$Q1", qs = quantization_table(Q1))
+		h2 = q_histogram(load("data/gen/train01_$Q2.png"), "$Q2", qs = quantization_table(Q2))
+
+		double_compressed_img = load("data/gen/train01_$(Q1)_$Q2.png")
+		Q_est, _ = estimate_quality_factor(double_compressed_img)
+		h3 = q_histogram(double_compressed_img, qs = quantization_table(Q_est))
 		return h1, h2, h3
 	end
 
-	h1, h2, h3 = double_compression_comparison(70, 80)
+	
+	h1, h2, h3 = double_compression_comparison(60, 80)
 	plot(h1, h2, h3)
 end
 
 # ╔═╡ 95aabb25-91e8-4837-b5a1-394e87a13c85
 begin
-	target_img = load("data/gen/train01_60_70.png")
+	target_img = load("data/gen/train01_70_80.png")
 	Q, _ = estimate_quality_factor(target_img)
 end
 
 # ╔═╡ d6f6405f-763d-4708-8ec8-9914996dd86b
 begin
-	qs = quantization_table(Q, base)
+	qs = quantization_table(Q)
 
-	m = 2
-	n = 1
+	m = 1
+	n = 2
 	q = qs[m, n]
 	
 	data = one_position(dct_blocks, m, n)
@@ -297,7 +317,20 @@ begin
 	edges = h.edges[1]
 
 	coeffs = one_position(dct_blocks, m, n)
-	lambda = length(coeffs) / sum(abs, coeffs)
+	λ = length(coeffs) / sum(abs, coeffs)
+
+	K = Integer(floor(100 / q))
+	  output = zeros(Float64, K)
+	  estimate = zeros(Float64, K)
+	for k = 1:K
+		output[k] = count(x -> abs(abs(x) - k*q) < q/2, data)
+		pk = exp(-λ * (k - 0.5) * q) - exp(-λ * (k + 0.5) * q)
+		estimate[k] = length(coeffs) * pk 
+	end
+
+	p_output = plot(output)
+	p_estimate = plot(estimate)
+	plot(p_output, p_estimate)
 end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
