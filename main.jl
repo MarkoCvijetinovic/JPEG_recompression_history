@@ -6,7 +6,7 @@ using InteractiveUtils
 
 # ╔═╡ aa3d3d10-e9f7-11f1-a0f8-a141f27bd5c8
 begin
-	using FileIO, Images, PaddedViews, Plots, StatsBase, FFTW, SpecialFunctions
+	using FileIO, Images, PaddedViews, Plots, StatsBase, FFTW, SpecialFunctions, Statistics
 
 	img = load("data/raw/grey01.png")
 	img_original = img
@@ -244,10 +244,10 @@ begin
 		return Q_hat
 	end
 
-	imgs = [load("data/gen/train01_$(Q).png") for Q in 50:5:95]
-	Qs = [estimate_quality_factor(img) for img in imgs]
+	#imgs = [load("data/gen/train01_$(Q).png") for Q in 50:5:95]
+	#Qs = [estimate_quality_factor(img) for img in imgs]
 	
-	println(Qs)
+	#println(Qs)
 end
 
 # ╔═╡ 92cca692-2f82-48f5-a819-d21dffb4f197
@@ -285,8 +285,8 @@ begin
 	end
 
 	
-	h1, h2, h3 = double_compression_comparison(60, 70)
-	plot(h1, h2, h3)
+	#h1, h2, h3 = double_compression_comparison(60, 80)
+	#plot(h1, h2, h3)
 end
 
 # ╔═╡ d6f6405f-763d-4708-8ec8-9914996dd86b
@@ -334,12 +334,13 @@ begin
 		return score
 	end
 	
-	scores = [smoothness_score(img, Q) for (img, Q) in zip(imgs, Qs)]
-	println(scores)
+	#scores = [smoothness_score(img, Q) for (img, Q) in zip(imgs, Qs)]
+	#println(scores)
 end
 
 # ╔═╡ 04596093-f938-40cd-be36-bc148651e1a4
 begin
+	"""
 	imgs_twice = [load("data/gen/train01_60_$(Q).png") for Q in 50:10:95]
 
 	Qs_twice = [estimate_quality_factor(img) for img in imgs_twice]
@@ -347,6 +348,70 @@ begin
 	println(Qs_twice)
 	scores_twice = [smoothness_score(img, Q) for (img, Q) in zip(imgs_twice, Qs_twice)]
 	println(scores_twice)
+	"""
+end
+
+# ╔═╡ 934b9d9a-a5c5-4ad8-943d-4213fef66e95
+
+
+# ╔═╡ b40f50b4-530f-4b78-a792-0c2dd4afcfae
+
+
+# ╔═╡ 949b9bb4-6f4a-4989-8338-0befc5f23a1d
+
+
+# ╔═╡ 56fb55a8-ee77-459c-9345-83e9d6c59432
+begin
+	function test_double_detection(img_name)
+		println("\n$(img_name)")
+		imgs = [[load("data/gen/$(img_name)_$(Q).png") for Q in 50:10:95]; [load("data/gen/$(img_name)_60_$(Q).png") for Q in 55:10:95]]
+		Qs = [estimate_quality_factor(img) for img in imgs]
+		println(Qs)
+		scores = [smoothness_score(img, Q) for (img, Q) in zip(imgs, Qs)]
+		println(scores)
+	end
+
+	#test_double_detection("train02")
+	#test_double_detection("train03")
+	#test_double_detection("train04")
+	#test_double_detection("train05")
+end
+
+# ╔═╡ 479d9817-a7f0-4fe4-b731-2cfc826cc201
+begin
+    function jpeg_compress_decompress(img, Q)
+        res_img, h, w = resize_img(img)
+        qs = quantization_table(Q)
+        out = zeros(Float64, h, w)
+    
+        for i in 1:(h ÷ 8)
+            i0 = (i - 1) * 8 + 1
+            for j in 1:(w ÷ 8)
+                j0 = (j - 1) * 8 + 1
+    
+                block = Float64.(res_img[i0:i0+7, j0:j0+7]) .- 128.0
+    
+                dct_coeffs = dct(block)
+                q_coeffs   = round.(Int, dct_coeffs ./ qs)
+                deq_coeffs = Float64.(q_coeffs .* qs)
+                rec_block  = idct(deq_coeffs) .+ 128.0
+    
+                out[i0:i0+7, j0:j0+7] = Float64.(round.(UInt8, clamp.(rec_block, 0.0, 255.0)))
+            end
+        end
+    
+        return out
+    end
+
+    function image_mse(img1, img2)
+        @assert size(img1) == size(img2) "Images must have the same dimensions, got $(size(img1)) and $(size(img2))."
+        return mean(abs2, Float64.(img1) .- Float64.(img2))
+    end
+
+    img0 = load("data/gen/train03_60_65.png")
+    img0, _, _ = resize_img(img0)
+    Q_est = 65
+    println([image_mse(img0, jpeg_compress_decompress(img0, Q)) for Q in Q_est-1:1:Q_est+1])
 end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
@@ -358,6 +423,7 @@ Images = "916415d5-f1e6-5110-898d-aaa5f9f070e0"
 PaddedViews = "5432bcbf-9aad-5242-b902-cca2824c8663"
 Plots = "91a5bcdd-55d7-5caf-9e0b-520d859cae80"
 SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
+Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 StatsBase = "2913bbd2-ae8a-5f71-8c99-4fb6c76f3a91"
 
 [compat]
@@ -376,7 +442,7 @@ PLUTO_MANIFEST_TOML_CONTENTS = """
 
 julia_version = "1.13.3"
 manifest_format = "2.1"
-project_hash = "dd2b49b8dadd6bcb3688ca66f0a04fd7c8984d9a"
+project_hash = "093681376d9ecc315c3f01a2199a367dd5716d67"
 
 [[deps.AbstractFFTs]]
 deps = ["LinearAlgebra"]
@@ -2578,5 +2644,10 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╠═92cca692-2f82-48f5-a819-d21dffb4f197
 # ╠═d6f6405f-763d-4708-8ec8-9914996dd86b
 # ╠═04596093-f938-40cd-be36-bc148651e1a4
+# ╠═934b9d9a-a5c5-4ad8-943d-4213fef66e95
+# ╠═b40f50b4-530f-4b78-a792-0c2dd4afcfae
+# ╠═949b9bb4-6f4a-4989-8338-0befc5f23a1d
+# ╠═56fb55a8-ee77-459c-9345-83e9d6c59432
+# ╠═479d9817-a7f0-4fe4-b731-2cfc826cc201
 # ╟─00000000-0000-0000-0000-000000000001
 # ╟─00000000-0000-0000-0000-000000000002
