@@ -208,6 +208,31 @@ begin
 		return L_block
 	end
 
+	let cache = Dict{NTuple{3, Int}, Vector{Float64}}()
+	    global function get_contrib_table(m::Int, n::Int, q::Int)
+	        return get!(cache, (m, n, q)) do
+	            b = B(m, n)
+	            eps = 1e-12
+	            [log(block_contribution2(d, b, q) + eps) for d in 0:(q - 1)]
+	        end
+	    end
+	end
+	
+	function cell_contribution(dct_blocks, qs, m, n)
+	    q = qs[m, n]
+	    log_table = get_contrib_table(m, n, q)
+	
+	    L_cell = 0.0
+	    @inbounds for dct_block in dct_blocks
+	        Y = dct_block[m, n]
+	        d = mod(Y, q)
+	        L_cell += log_table[d + 1] 
+	    end
+	    L_cell += length(dct_blocks) * log(q)
+	    return L_cell
+	end	
+
+	"""
 	function cell_contribution(dct_blocks, qs, m, n, eps=1e-12)
 		b = B(m, n)
 		q = qs[m, n]
@@ -226,6 +251,7 @@ begin
 		L_cell += length(dct_blocks) * log(q)
 		return L_cell
 	end
+	"""
 
 	function estimate_quality_factor(img, l=50, r=95)
 		dct_blocks = create_dct_blocks(img)
@@ -244,10 +270,10 @@ begin
 		return Q_hat
 	end
 
-	#imgs = [load("data/gen/train01_$(Q).png") for Q in 50:5:95]
-	#Qs = [estimate_quality_factor(img) for img in imgs]
+	imgs = [load("data/gen/train01_$(Q).png") for Q in 50:5:95]
+	Qs = [estimate_quality_factor(img) for img in imgs]
 	
-	#println(Qs)
+	println(Qs)
 end
 
 # ╔═╡ 92cca692-2f82-48f5-a819-d21dffb4f197
@@ -285,8 +311,8 @@ begin
 	end
 
 	
-	#h1, h2, h3 = double_compression_comparison(60, 80)
-	#plot(h1, h2, h3)
+	h1, h2, h3 = double_compression_comparison(60, 80)
+	plot(h1, h2, h3)
 end
 
 # ╔═╡ d6f6405f-763d-4708-8ec8-9914996dd86b
@@ -334,13 +360,13 @@ begin
 		return score
 	end
 	
-	#scores = [smoothness_score(img, Q) for (img, Q) in zip(imgs, Qs)]
-	#println(scores)
+	scores = [smoothness_score(img, Q) for (img, Q) in zip(imgs, Qs)]
+	println(scores)
 end
 
 # ╔═╡ 04596093-f938-40cd-be36-bc148651e1a4
 begin
-	"""
+	
 	imgs_twice = [load("data/gen/train01_60_$(Q).png") for Q in 50:10:95]
 
 	Qs_twice = [estimate_quality_factor(img) for img in imgs_twice]
@@ -348,17 +374,7 @@ begin
 	println(Qs_twice)
 	scores_twice = [smoothness_score(img, Q) for (img, Q) in zip(imgs_twice, Qs_twice)]
 	println(scores_twice)
-	"""
 end
-
-# ╔═╡ 934b9d9a-a5c5-4ad8-943d-4213fef66e95
-
-
-# ╔═╡ b40f50b4-530f-4b78-a792-0c2dd4afcfae
-
-
-# ╔═╡ 949b9bb4-6f4a-4989-8338-0befc5f23a1d
-
 
 # ╔═╡ 56fb55a8-ee77-459c-9345-83e9d6c59432
 begin
@@ -2644,9 +2660,6 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╠═92cca692-2f82-48f5-a819-d21dffb4f197
 # ╠═d6f6405f-763d-4708-8ec8-9914996dd86b
 # ╠═04596093-f938-40cd-be36-bc148651e1a4
-# ╠═934b9d9a-a5c5-4ad8-943d-4213fef66e95
-# ╠═b40f50b4-530f-4b78-a792-0c2dd4afcfae
-# ╠═949b9bb4-6f4a-4989-8338-0befc5f23a1d
 # ╠═56fb55a8-ee77-459c-9345-83e9d6c59432
 # ╠═479d9817-a7f0-4fe4-b731-2cfc826cc201
 # ╟─00000000-0000-0000-0000-000000000001
