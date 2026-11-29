@@ -470,7 +470,32 @@ begin
 end
 
 # ╔═╡ 1c405c2b-5cf8-46ab-9af9-1aab665cd3d6
+begin
+	function estimate_quantization_table(img, l=50, r=95)
+		dct_blocks = create_dct_blocks(img)
 
+		qs = zeros(Int, 8, 8)
+
+		L = zeros(Float64, r - l + 1)
+		q_memory = zeros(Integer, r - l + 1)
+		for m in 1:8
+			for n in 1:8
+				for Q in l:r
+					qs_Q = quantization_table(Q)
+					L[Q - l + 1] = cell_contribution(dct_blocks, qs_Q, m, n)
+					q_memory[Q - l + 1] = qs_Q[m, n]
+				end
+				qs[m, n] = q_memory[argmax(L)]
+			end
+		end
+		
+		return qs
+	end
+
+	println(estimate_quantization_table(imgs[8]))
+
+	println(quantization_table(Qs[8]))
+end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
 PLUTO_PROJECT_TOML_CONTENTS = """
