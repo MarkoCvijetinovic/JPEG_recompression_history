@@ -6,7 +6,7 @@ using InteractiveUtils
 
 # ╔═╡ aa3d3d10-e9f7-11f1-a0f8-a141f27bd5c8
 begin
-	using FileIO, Images, PaddedViews, Plots, StatsBase, FFTW, SpecialFunctions, Statistics
+	using FileIO, Images, PaddedViews, Plots, StatsBase, FFTW, SpecialFunctions, Statistics, Base.Threads
 
 	img = load("data/raw/grey01.png")
 	img_original = img
@@ -217,6 +217,15 @@ begin
 	        end
 	    end
 	end
+
+	function warmup_cache!(l=50, r=95)
+	    for Q in l:r
+	        qs = quantization_table(Q)
+	        for m in 1:8, n in 1:8
+	            get_contrib_table(m, n, qs[m, n])
+	        end
+	    end
+	end
 	
 	function cell_contribution(dct_blocks, qs, m, n)
 	    q = qs[m, n]
@@ -270,9 +279,20 @@ begin
 		return Q_hat
 	end
 
-	imgs = [load("data/gen/train01_$(Q).png") for Q in 50:5:95]
-	Qs = [estimate_quality_factor(img) for img in imgs]
+	function estimate_quality_factors(imgs, l=50, r=95)
+	    warmup_cache!(l, r)
+	    Qs = Vector{Int}(undef, length(imgs))
 	
+	    @threads for idx in eachindex(imgs)
+	        Qs[idx] = estimate_quality_factor(imgs[idx], l, r)
+	    end
+	    return Qs
+	end
+
+	imgs = [load("data/gen/train01_$(Q).png") for Q in 50:5:95]
+	#Qs = [estimate_quality_factor(img) for img in imgs]
+
+	Qs = estimate_quality_factors(imgs)
 	println(Qs)
 end
 
@@ -311,8 +331,8 @@ begin
 	end
 
 	
-	h1, h2, h3 = double_compression_comparison(60, 80)
-	plot(h1, h2, h3)
+	#h1, h2, h3 = double_compression_comparison(60, 80)
+	#plot(h1, h2, h3)
 end
 
 # ╔═╡ d6f6405f-763d-4708-8ec8-9914996dd86b
@@ -369,7 +389,7 @@ begin
 	
 	imgs_twice = [load("data/gen/train01_60_$(Q).png") for Q in 50:10:95]
 
-	Qs_twice = [estimate_quality_factor(img) for img in imgs_twice]
+	Qs_twice = estimate_quality_factors(imgs_twice)
 
 	println(Qs_twice)
 	scores_twice = [smoothness_score(img, Q) for (img, Q) in zip(imgs_twice, Qs_twice)]
@@ -381,16 +401,16 @@ begin
 	function test_double_detection(img_name)
 		println("\n$(img_name)")
 		imgs = [[load("data/gen/$(img_name)_$(Q).png") for Q in 50:10:95]; [load("data/gen/$(img_name)_60_$(Q).png") for Q in 55:10:95]]
-		Qs = [estimate_quality_factor(img) for img in imgs]
+		Qs = estimate_quality_factors(imgs)
 		println(Qs)
 		scores = [smoothness_score(img, Q) for (img, Q) in zip(imgs, Qs)]
 		println(scores)
 	end
 
-	#test_double_detection("train02")
-	#test_double_detection("train03")
-	#test_double_detection("train04")
-	#test_double_detection("train05")
+	test_double_detection("train02")
+	test_double_detection("train03")
+	test_double_detection("train04")
+	test_double_detection("train05")
 end
 
 # ╔═╡ 479d9817-a7f0-4fe4-b731-2cfc826cc201
@@ -427,7 +447,7 @@ begin
     img0 = load("data/gen/train03_60_65.png")
     img0, _, _ = resize_img(img0)
     Q_est = 65
-    println([image_mse(img0, jpeg_compress_decompress(img0, Q)) for Q in Q_est-1:1:Q_est+1])
+    #println([image_mse(img0, jpeg_compress_decompress(img0, Q)) for Q in Q_est-1:1:Q_est+1])
 end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
