@@ -276,6 +276,15 @@ begin
 		end
 		Q_hat = argmax(L) + l - 1
 		# p = plot(l:r, L, xlabel="Q")
+
+		"""
+		L_independent = 0.0
+
+		for m in 1:8, n in 1:8
+		    L_independent += maximum(cell_contribution(dct_blocks, quantization_table(Q), m, n) for Q in l:r)
+		end
+		"""
+		
 		return Q_hat
 	end
 
@@ -290,7 +299,6 @@ begin
 	end
 
 	imgs = [load("data/gen/train01_$(Q).png") for Q in 50:5:95]
-	#Qs = [estimate_quality_factor(img) for img in imgs]
 
 	Qs = estimate_quality_factors(imgs)
 	println(Qs)
@@ -389,11 +397,13 @@ begin
 	
 	imgs_twice = [load("data/gen/train01_60_$(Q).png") for Q in 50:10:95]
 
+	"""
 	Qs_twice = estimate_quality_factors(imgs_twice)
 
 	println(Qs_twice)
 	scores_twice = [smoothness_score(img, Q) for (img, Q) in zip(imgs_twice, Qs_twice)]
 	println(scores_twice)
+	"""
 end
 
 # ╔═╡ 56fb55a8-ee77-459c-9345-83e9d6c59432
@@ -407,10 +417,12 @@ begin
 		println(scores)
 	end
 
+	"""
 	test_double_detection("train02")
 	test_double_detection("train03")
 	test_double_detection("train04")
 	test_double_detection("train05")
+	"""
 end
 
 # ╔═╡ 479d9817-a7f0-4fe4-b731-2cfc826cc201
@@ -444,11 +456,21 @@ begin
         return mean(abs2, Float64.(img1) .- Float64.(img2))
     end
 
-    img0 = load("data/gen/train03_60_65.png")
+    img0 = load("data/gen/train03_90.png")
     img0, _, _ = resize_img(img0)
-    Q_est = 65
+    Q_est = 90
     #println([image_mse(img0, jpeg_compress_decompress(img0, Q)) for Q in Q_est-1:1:Q_est+1])
+
+    """
+    img1 = jpeg_compress_decompress(img0, 95)
+    Q_est = estimate_quality_factor(img1)
+    println(Q_est)
+    println(smoothness_score(img1, Q_est))
+    """
 end
+
+# ╔═╡ 1c405c2b-5cf8-46ab-9af9-1aab665cd3d6
+
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
 PLUTO_PROJECT_TOML_CONTENTS = """
@@ -2682,5 +2704,6 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╠═04596093-f938-40cd-be36-bc148651e1a4
 # ╠═56fb55a8-ee77-459c-9345-83e9d6c59432
 # ╠═479d9817-a7f0-4fe4-b731-2cfc826cc201
+# ╠═1c405c2b-5cf8-46ab-9af9-1aab665cd3d6
 # ╟─00000000-0000-0000-0000-000000000001
 # ╟─00000000-0000-0000-0000-000000000002
