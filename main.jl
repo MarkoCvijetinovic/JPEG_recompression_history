@@ -159,6 +159,204 @@ begin
 	quantization_table(55)
 end
 
+# ╔═╡ d6f6405f-763d-4708-8ec8-9914996dd86b
+begin
+	function smoothness_score_(dct_blocks, qs, m, n)
+		q = qs[m, n]
+		data = one_position(dct_blocks, m, n)
+		h = fit(Histogram, data, -100.5:1:100.5)
+		counts = h.weights
+		
+		coeffs = one_position(dct_blocks, m, n)
+		λ = length(coeffs) / sum(abs, coeffs)
+	
+		K = Integer(floor(100 / q))
+		  output = zeros(Float64, K)
+		  estimate = zeros(Float64, K)
+		for k in 1:K
+			output[k] = count(x -> abs(abs(x) - k*q) < q/2, data)
+		end
+
+		score = 0.0
+		eps = 0.5
+		for k in 2:(K-1)
+			var = 1 / (output[k-1] + eps) + 4 / (output[k] + eps) + 1 / (output[k+1] + eps)
+			r = (log(output[k-1] + eps) - 2 * log(output[k] + eps) + log(output[k+1] + eps)) / sqrt(var)
+			score += r^2
+		end
+		return score / (K - 2)
+	end
+
+	function smoothness_score(img, Q)
+		qs = quantization_table(Q)
+		dct_blocks = create_dct_blocks(img)
+
+		S = 0
+		for m in 1:4, n in 1:(5-m)
+			if m == 1 && n == 1 continue end
+			S += smoothness_score_(dct_blocks, qs, m, n) / (m + n)^2
+		end
+		
+		return S / (1 - Q/100)^0.5
+	end
+	
+	#scores = [smoothness_score(img, Q) for (img, Q) in zip(imgs, Qs)]
+	#println(scores)
+end
+
+# ╔═╡ 479d9817-a7f0-4fe4-b731-2cfc826cc201
+begin
+    function jpeg_compress_decompress(img, Q)
+        res_img, h, w = resize_img(img)
+        qs = quantization_table(Q)
+        out = zeros(Float64, h, w)
+    
+        for i in 1:(h ÷ 8)
+            i0 = (i - 1) * 8 + 1
+            for j in 1:(w ÷ 8)
+                j0 = (j - 1) * 8 + 1
+    
+                block = Float64.(res_img[i0:i0+7, j0:j0+7]) .- 128.0
+    
+                dct_coeffs = dct(block)
+                q_coeffs   = round.(Int, dct_coeffs ./ qs)
+                deq_coeffs = Float64.(q_coeffs .* qs)
+                rec_block  = idct(deq_coeffs) .+ 128.0
+    
+                out[i0:i0+7, j0:j0+7] = Float64.(round.(UInt8, clamp.(rec_block, 0.0, 255.0)))
+            end
+        end
+    
+        return out
+    end
+
+    function image_mse(img1, img2)
+        @assert size(img1) == size(img2) "Images must have the same dimensions, got $(size(img1)) and $(size(img2))."
+        return mean(abs2, Float64.(img1) .- Float64.(img2))
+    end
+
+    """
+    img0 = load("data/gen/train03_90.png")
+    img0, _, _ = resize_img(img0)
+    Q_est = 90
+    println([image_mse(img0, jpeg_compress_decompress(img0, Q)) for Q in Q_est-1:1:Q_est+1])
+    
+    img1 = jpeg_compress_decompress(img0, 95)
+    Q_est = estimate_quality_factor(img1)
+    println(Q_est)
+    println(smoothness_score(img1, Q_est))
+    """
+end
+
+# ╔═╡ 1c405c2b-5cf8-46ab-9af9-1aab665cd3d6
+begin
+	function table_diff(T1, T2)
+		D = 0.0
+		for m in 1:8, n in 1:8
+			if m == 1 && n == 1 continue end
+			D += abs(T1[m, n] - T2[m, n]) / T1[m, n] / (m + n)^2
+		end
+		return D
+	end
+	
+	function table_score(Q, T)
+		D = table_diff(quantization_table(Q), T)
+		return D * (1 - Q/100)
+	end
+	
+	function precompute_cell_scores(dct_blocks, l=50, r=95)
+	    qtables = [quantization_table(Q) for Q in l:r]
+	    cell_cache = Dict{NTuple{3, Int}, Float64}()
+	    n_blocks = length(dct_blocks)
+	
+	    for m in 1:8, n in 1:8
+	        Y_vec = [block[m, n] for block in dct_blocks]
+	
+	        for qs in qtables
+	            q = qs[m, n]
+	            key = (m, n, q)
+	            if !haskey(cell_cache, key)
+	                log_table = get_contrib_table(m, n, q)
+	                L_cell = 0.0
+	                @inbounds for Y in Y_vec
+	                    L_cell += log_table[mod(Y, q) + 1]
+	                end
+	                cell_cache[key] = L_cell + n_blocks * log(q)
+	            end
+	        end
+	    end
+	
+	    return cell_cache
+	end
+
+	function analyze_jpeg_quantization(img, l=50, r=95)
+	    dct_blocks = create_dct_blocks(img)
+	    cell_cache = precompute_cell_scores(dct_blocks, l, r)
+	    qtables = [quantization_table(Q) for Q in l:r]
+	
+	    L_joint = zeros(Float64, length(qtables))
+	    for (idx, qs) in enumerate(qtables)
+	        acc = 0.0
+	        for m in 1:8, n in 1:8
+	            acc += cell_cache[(m, n, qs[m, n])]
+	        end
+	        L_joint[idx] = acc
+	    end
+	    Q_hat = argmax(L_joint) + l - 1
+	
+	    table = zeros(Int, 8, 8)
+	    for m in 1:8, n in 1:8
+	        best_score = -Inf
+	        best_q = 1
+	        for qs in qtables
+	            q = qs[m, n]
+	            score = cell_cache[(m, n, q)]
+	            if score > best_score
+	                best_score = score
+	                best_q = q
+	            end
+	        end
+	        table[m, n] = best_q
+	    end
+
+	    return Q_hat, table
+	end
+
+	function analyze_jpeg_quantizations(imgs, l=50, r=95)
+	    warmup_cache!(l, r)
+	    Qs = Vector{Int}(undef, length(imgs))
+		Ss = Vector{Float64}(undef, length(imgs))
+		Es = Vector{Int}(undef, length(imgs))
+	
+	    @threads for idx in eachindex(imgs)
+			if no_compression_detection(imgs[idx])
+				Qs[idx] = 0
+			    Ss[idx] = NaN
+			    Es[idx] = 0
+				continue
+			end
+			
+	        Qs[idx] = estimate_quality_factor(imgs[idx], l, r)
+			Ss[idx] = smoothness_score(imgs[idx], Qs[idx])
+			Es[idx] = Ss[idx] < 10 ? 1 : 2
+	    end
+	    return Qs, Ss, Es
+	end
+
+	function test_analyze(path = "train02", first_Q=60)
+		imgs = [[load("data/raw/$(path).png")] ; [load("data/gen/$(path)_$(Q).png") for Q in 50:10:95] ; [load("data/gen/$(path)_$(first_Q)_$(Q).png") for Q in 55:10:95]]
+		Qs, Ss, Es = analyze_jpeg_quantizations(imgs)
+	
+		println(Qs)
+		println(Ss)
+		println(Es)
+	end
+
+	#test_analyze()
+
+	@isdefined warmup_cache!
+end
+
 # ╔═╡ 408f2702-e0fb-4349-87c5-04694df9c09e
 begin
 	function D(m)
@@ -218,13 +416,15 @@ begin
 	    end
 	end
 
-	function warmup_cache!(l=50, r=95)
-	    for Q in l:r
-	        qs = quantization_table(Q)
-	        for m in 1:8, n in 1:8
-	            get_contrib_table(m, n, qs[m, n])
-	        end
-	    end
+	begin
+		function warmup_cache!(l=50, r=95)
+		    for Q in l:r
+		        qs = quantization_table(Q)
+		        for m in 1:8, n in 1:8
+		            get_contrib_table(m, n, qs[m, n])
+		        end
+		    end
+		end
 	end
 	
 	function cell_contribution(dct_blocks, qs, m, n)
@@ -241,50 +441,21 @@ begin
 	    return L_cell
 	end	
 
-	"""
-	function cell_contribution(dct_blocks, qs, m, n, eps=1e-12)
-		b = B(m, n)
-		q = qs[m, n]
-
-		L_cell = 0.0
-		saved_blocks = Dict{Int, Float64}()
-		for dct_block in dct_blocks
-			Y = dct_block[m, n]
-			d = mod(Y, q)
-			
-			if !haskey(saved_blocks, d)
-				saved_blocks[d] = block_contribution2(Y, b, q)
-			end
-			L_cell += log(saved_blocks[d] + eps)
-		end
-		L_cell += length(dct_blocks) * log(q)
-		return L_cell
-	end
-	"""
-
 	function estimate_quality_factor(img, l=50, r=95)
-		dct_blocks = create_dct_blocks(img)
-		
-		L = zeros(Float64, r - l + 1)
-		for Q in l:r
-			qs = quantization_table(Q)
-			for m in 1:8
-				for n in 1:8
-					L[Q - l + 1] += cell_contribution(dct_blocks, qs, m, n)
-				end
-			end
-		end
-		Q_hat = argmax(L) + l - 1
-		# p = plot(l:r, L, xlabel="Q")
+	    dct_blocks = create_dct_blocks(img)
+	    cell_cache = precompute_cell_scores(dct_blocks, l, r)
+	    qtables = [quantization_table(Q) for Q in l:r]
+	
+	    L_joint = zeros(Float64, length(qtables))
+	    for (idx, qs) in enumerate(qtables)
+	        acc = 0.0
+	        for m in 1:8, n in 1:8
+	            acc += cell_cache[(m, n, qs[m, n])]
+	        end
+	        L_joint[idx] = acc
+	    end
+	    Q_hat = argmax(L_joint) + l - 1
 
-		"""
-		L_independent = 0.0
-
-		for m in 1:8, n in 1:8
-		    L_independent += maximum(cell_contribution(dct_blocks, quantization_table(Q), m, n) for Q in l:r)
-		end
-		"""
-		
 		return Q_hat
 	end
 
@@ -298,10 +469,11 @@ begin
 	    return Qs
 	end
 
-	imgs = [load("data/gen/train01_$(Q).png") for Q in 50:5:95]
-
-	Qs = estimate_quality_factors(imgs)
-	println(Qs)
+	
+	#imgs = [load("data/gen/train01_$(Q).png") for Q in 50:5:95]
+	#Qs = estimate_quality_factors(imgs)
+	#println(Qs)
+	
 end
 
 # ╔═╡ 92cca692-2f82-48f5-a819-d21dffb4f197
@@ -343,228 +515,8 @@ begin
 	#plot(h1, h2, h3)
 end
 
-# ╔═╡ d6f6405f-763d-4708-8ec8-9914996dd86b
-begin
-	function smoothness_score_(dct_blocks, qs, m, n)
-		q = qs[m, n]
-		data = one_position(dct_blocks, m, n)
-		h = fit(Histogram, data, -100.5:1:100.5)
-		counts = h.weights
-		
-		coeffs = one_position(dct_blocks, m, n)
-		λ = length(coeffs) / sum(abs, coeffs)
-	
-		K = Integer(floor(100 / q))
-		  output = zeros(Float64, K)
-		  estimate = zeros(Float64, K)
-		for k in 1:K
-			output[k] = count(x -> abs(abs(x) - k*q) < q/2, data)
-			#pk = exp(-λ * (k - 0.5) * q) - exp(-λ * (k + 0.5) * q)
-			#estimate[k] = length(coeffs) * pk 
-		end
-
-		"""
-		p_output = plot(output)
-		p_estimate = plot(estimate)
-		plot(p_output, p_estimate)
-		"""
-		score = 0.0
-		eps = 0.5
-		for k in 2:(K-1)
-			var = 1 / (output[k-1] + eps) + 4 / (output[k] + eps) + 1 / (output[k+1] + eps)
-			r = (log(output[k-1] + eps) - 2 * log(output[k] + eps) + log(output[k+1] + eps)) / sqrt(var)
-			score += r^2
-		end
-		return score / (K - 2)
-	end
-
-	function smoothness_score(img, Q)
-		qs = quantization_table(Q)
-		dct_blocks = create_dct_blocks(img)
-		
-		score = smoothness_score_(dct_blocks, qs, 1, 2)
-		score += smoothness_score_(dct_blocks, qs, 2, 1)
-		score += smoothness_score_(dct_blocks, qs, 2, 2)
-		return score
-	end
-	
-	#scores = [smoothness_score(img, Q) for (img, Q) in zip(imgs, Qs)]
-	#println(scores)
-end
-
-# ╔═╡ 04596093-f938-40cd-be36-bc148651e1a4
-begin
-	
-	imgs_twice = [load("data/gen/train01_60_$(Q).png") for Q in 50:10:95]
-
-	"""
-	Qs_twice = estimate_quality_factors(imgs_twice)
-
-	println(Qs_twice)
-	scores_twice = [smoothness_score(img, Q) for (img, Q) in zip(imgs_twice, Qs_twice)]
-	println(scores_twice)
-	"""
-end
-
-# ╔═╡ 56fb55a8-ee77-459c-9345-83e9d6c59432
-begin
-	function test_double_detection(img_name)
-		println("\n$(img_name)")
-		imgs = [[load("data/gen/$(img_name)_$(Q).png") for Q in 50:10:95]; [load("data/gen/$(img_name)_60_$(Q).png") for Q in 55:10:95]]
-		Qs = estimate_quality_factors(imgs)
-		println(Qs)
-		scores = [smoothness_score(img, Q) for (img, Q) in zip(imgs, Qs)]
-		println(scores)
-	end
-
-	"""
-	test_double_detection("train02")
-	test_double_detection("train03")
-	test_double_detection("train04")
-	test_double_detection("train05")
-	"""
-end
-
-# ╔═╡ 479d9817-a7f0-4fe4-b731-2cfc826cc201
-begin
-    function jpeg_compress_decompress(img, Q)
-        res_img, h, w = resize_img(img)
-        qs = quantization_table(Q)
-        out = zeros(Float64, h, w)
-    
-        for i in 1:(h ÷ 8)
-            i0 = (i - 1) * 8 + 1
-            for j in 1:(w ÷ 8)
-                j0 = (j - 1) * 8 + 1
-    
-                block = Float64.(res_img[i0:i0+7, j0:j0+7]) .- 128.0
-    
-                dct_coeffs = dct(block)
-                q_coeffs   = round.(Int, dct_coeffs ./ qs)
-                deq_coeffs = Float64.(q_coeffs .* qs)
-                rec_block  = idct(deq_coeffs) .+ 128.0
-    
-                out[i0:i0+7, j0:j0+7] = Float64.(round.(UInt8, clamp.(rec_block, 0.0, 255.0)))
-            end
-        end
-    
-        return out
-    end
-
-    function image_mse(img1, img2)
-        @assert size(img1) == size(img2) "Images must have the same dimensions, got $(size(img1)) and $(size(img2))."
-        return mean(abs2, Float64.(img1) .- Float64.(img2))
-    end
-
-    """
-    img0 = load("data/gen/train03_90.png")
-    img0, _, _ = resize_img(img0)
-    Q_est = 90
-    println([image_mse(img0, jpeg_compress_decompress(img0, Q)) for Q in Q_est-1:1:Q_est+1])
-    
-    img1 = jpeg_compress_decompress(img0, 95)
-    Q_est = estimate_quality_factor(img1)
-    println(Q_est)
-    println(smoothness_score(img1, Q_est))
-    """
-end
-
-# ╔═╡ 1c405c2b-5cf8-46ab-9af9-1aab665cd3d6
-begin
-	"""
-	function estimate_quantization_table(img, l=50, r=95)
-		dct_blocks = create_dct_blocks(img)
-
-		qs = zeros(Int, 8, 8)
-
-		L = zeros(Float64, r - l + 1)
-		q_memory = zeros(Integer, r - l + 1)
-		for m in 1:8
-			for n in 1:8
-				for Q in l:r
-					qs_Q = quantization_table(Q)
-					L[Q - l + 1] = cell_contribution(dct_blocks, qs_Q, m, n)
-					q_memory[Q - l + 1] = qs_Q[m, n]
-				end
-				qs[m, n] = q_memory[argmax(L)]
-			end
-		end
-		
-		return qs
-	end
-	"""
-	function table_diff(T1, T2)
-		D = 0.0
-		for m in 1:8, n in 1:8
-			if m == 1 && n == 1 continue end
-			D += abs(T1[m, n] - T2[m, n]) / (m + n)^2
-		end
-		return D
-	end
-	
-	function precompute_cell_scores(dct_blocks, l=50, r=95)
-	    qtables = [quantization_table(Q) for Q in l:r]
-	    cell_cache = Dict{NTuple{3, Int}, Float64}()
-	    n_blocks = length(dct_blocks)
-	
-	    for m in 1:8, n in 1:8
-	        Y_vec = [block[m, n] for block in dct_blocks]
-	
-	        for qs in qtables
-	            q = qs[m, n]
-	            key = (m, n, q)
-	            if !haskey(cell_cache, key)
-	                log_table = get_contrib_table(m, n, q)
-	                L_cell = 0.0
-	                @inbounds for Y in Y_vec
-	                    L_cell += log_table[mod(Y, q) + 1]
-	                end
-	                cell_cache[key] = L_cell + n_blocks * log(q)
-	            end
-	        end
-	    end
-	
-	    return cell_cache
-	end
-
-	function analyze_jpeg_quantization(img, l=50, r=95)
-	    dct_blocks = create_dct_blocks(img)
-	    cell_cache = precompute_cell_scores(dct_blocks, l, r)
-	    qtables = [quantization_table(Q) for Q in l:r]
-	
-	    L_joint = zeros(Float64, length(qtables))
-	    for (idx, qs) in enumerate(qtables)
-	        acc = 0.0
-	        for m in 1:8, n in 1:8
-	            acc += cell_cache[(m, n, qs[m, n])]
-	        end
-	        L_joint[idx] = acc
-	    end
-	    Q_hat = argmax(L_joint) + l - 1
-	
-	    table_ind = zeros(Int, 8, 8)
-	    for m in 1:8, n in 1:8
-	        best_score = -Inf
-	        best_q = 1
-	        for qs in qtables
-	            q = qs[m, n]
-	            score = cell_cache[(m, n, q)]
-	            if score > best_score
-	                best_score = score
-	                best_q = q
-	            end
-	        end
-	        table_ind[m, n] = best_q
-	    end
-	
-	    return Q_hat, table_ind
-	end
-	
-	Q_hat, table_ind = analyze_jpeg_quantization(load("data/gen/train03_60_95.png"))
-
-	println(Q_hat)
-	println(table_diff(table_ind, quantization_table(Q_hat)))
-end
+# ╔═╡ d7e3d13e-33c4-47eb-a131-b021249d8384
+@isdefined warmup_cache!
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
 PLUTO_PROJECT_TOML_CONTENTS = """
@@ -2795,9 +2747,8 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╠═408f2702-e0fb-4349-87c5-04694df9c09e
 # ╠═92cca692-2f82-48f5-a819-d21dffb4f197
 # ╠═d6f6405f-763d-4708-8ec8-9914996dd86b
-# ╠═04596093-f938-40cd-be36-bc148651e1a4
-# ╠═56fb55a8-ee77-459c-9345-83e9d6c59432
 # ╠═479d9817-a7f0-4fe4-b731-2cfc826cc201
+# ╠═d7e3d13e-33c4-47eb-a131-b021249d8384
 # ╠═1c405c2b-5cf8-46ab-9af9-1aab665cd3d6
 # ╟─00000000-0000-0000-0000-000000000001
 # ╟─00000000-0000-0000-0000-000000000002
