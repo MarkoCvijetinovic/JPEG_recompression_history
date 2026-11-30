@@ -300,6 +300,9 @@ begin
 		println(Qs)
 		println(Ss)
 		println(Es)
+
+		correct = [0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2]
+		println(mean(correct .== Es))
 		println("\n======================\n")
 	end
 end
@@ -447,9 +450,19 @@ end
 
 # ╔═╡ 898f55df-344a-4631-851a-38722674e345
 begin
-	imgs = ["train01", "train02", "train03", "train04", "train05"]
-	[test_analyze(img, 60, 50:10:95, 55:10:90) for img in imgs]
-	[test_analyze(img, 85, 55:10:90, 50:10:95) for img in imgs]
+	train_paths = ["train01", "train02", "train03", "train04", "train05"]
+	[test_analyze(path, 60, 50:10:95, 55:10:95) for path in train_paths]
+	[test_analyze(path, 85, 55:10:95, 50:10:95) for path in train_paths]
+end
+
+# ╔═╡ 888c8a8f-eac0-4db0-9ee1-d24d188a5d24
+begin
+	test_paths = [["data/raw/grey0$i.png" for i in 1:9] ; ["data/raw/grey1$i.png" for i in 0:5]]
+
+	Qs, Ss, Es = analyze_jpeg_quantizations([load(path) for path in test_paths])
+	println(Qs)
+	println(Ss)
+	println(Es)
 end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
@@ -2684,5 +2697,6 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╠═479d9817-a7f0-4fe4-b731-2cfc826cc201
 # ╠═1c405c2b-5cf8-46ab-9af9-1aab665cd3d6
 # ╠═898f55df-344a-4631-851a-38722674e345
+# ╠═888c8a8f-eac0-4db0-9ee1-d24d188a5d24
 # ╟─00000000-0000-0000-0000-000000000001
 # ╟─00000000-0000-0000-0000-000000000002
