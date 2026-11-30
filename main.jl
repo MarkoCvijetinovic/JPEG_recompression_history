@@ -202,38 +202,6 @@ begin
 	end
 end
 
-# ╔═╡ 479d9817-a7f0-4fe4-b731-2cfc826cc201
-begin
-    function jpeg_compress_decompress(img, Q)
-        res_img, h, w = resize_img(img)
-        qs = quantization_table(Q)
-        out = zeros(Float64, h, w)
-    
-        for i in 1:(h ÷ 8)
-            i0 = (i - 1) * 8 + 1
-            for j in 1:(w ÷ 8)
-                j0 = (j - 1) * 8 + 1
-    
-                block = Float64.(res_img[i0:i0+7, j0:j0+7]) .- 128.0
-    
-                dct_coeffs = dct(block)
-                q_coeffs   = round.(Int, dct_coeffs ./ qs)
-                deq_coeffs = Float64.(q_coeffs .* qs)
-                rec_block  = idct(deq_coeffs) .+ 128.0
-    
-                out[i0:i0+7, j0:j0+7] = Float64.(round.(UInt8, clamp.(rec_block, 0.0, 255.0)))
-            end
-        end
-    
-        return out
-    end
-
-    function image_mse(img1, img2)
-        @assert size(img1) == size(img2) "Images must have the same dimensions, got $(size(img1)) and $(size(img2))."
-        return mean(abs2, Float64.(img1) .- Float64.(img2))
-    end
-end
-
 # ╔═╡ 1c405c2b-5cf8-46ab-9af9-1aab665cd3d6
 begin
 	function table_diff(T1, T2)
@@ -2694,7 +2662,6 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╠═408f2702-e0fb-4349-87c5-04694df9c09e
 # ╠═92cca692-2f82-48f5-a819-d21dffb4f197
 # ╠═d6f6405f-763d-4708-8ec8-9914996dd86b
-# ╠═479d9817-a7f0-4fe4-b731-2cfc826cc201
 # ╠═1c405c2b-5cf8-46ab-9af9-1aab665cd3d6
 # ╠═898f55df-344a-4631-851a-38722674e345
 # ╠═888c8a8f-eac0-4db0-9ee1-d24d188a5d24
