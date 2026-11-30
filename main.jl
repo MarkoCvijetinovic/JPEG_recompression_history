@@ -196,12 +196,10 @@ begin
 			if m == 1 && n == 1 continue end
 			S += smoothness_score_(dct_blocks, qs, m, n) / (m + n)^2
 		end
-		
-		return S / (1 - Q/100)^0.5
+
+		alfa = 0.7
+		return S / (1 - Q/100)^alfa
 	end
-	
-	#scores = [smoothness_score(img, Q) for (img, Q) in zip(imgs, Qs)]
-	#println(scores)
 end
 
 # ╔═╡ 479d9817-a7f0-4fe4-b731-2cfc826cc201
@@ -234,18 +232,6 @@ begin
         @assert size(img1) == size(img2) "Images must have the same dimensions, got $(size(img1)) and $(size(img2))."
         return mean(abs2, Float64.(img1) .- Float64.(img2))
     end
-
-    """
-    img0 = load("data/gen/train03_90.png")
-    img0, _, _ = resize_img(img0)
-    Q_est = 90
-    println([image_mse(img0, jpeg_compress_decompress(img0, Q)) for Q in Q_est-1:1:Q_est+1])
-    
-    img1 = jpeg_compress_decompress(img0, 95)
-    Q_est = estimate_quality_factor(img1)
-    println(Q_est)
-    println(smoothness_score(img1, Q_est))
-    """
 end
 
 # ╔═╡ 1c405c2b-5cf8-46ab-9af9-1aab665cd3d6
@@ -289,72 +275,33 @@ begin
 	    return cell_cache
 	end
 
-	function analyze_jpeg_quantization(img, l=50, r=95)
-	    dct_blocks = create_dct_blocks(img)
-	    cell_cache = precompute_cell_scores(dct_blocks, l, r)
-	    qtables = [quantization_table(Q) for Q in l:r]
-	
-	    L_joint = zeros(Float64, length(qtables))
-	    for (idx, qs) in enumerate(qtables)
-	        acc = 0.0
-	        for m in 1:8, n in 1:8
-	            acc += cell_cache[(m, n, qs[m, n])]
-	        end
-	        L_joint[idx] = acc
-	    end
-	    Q_hat = argmax(L_joint) + l - 1
-	
-	    table = zeros(Int, 8, 8)
-	    for m in 1:8, n in 1:8
-	        best_score = -Inf
-	        best_q = 1
-	        for qs in qtables
-	            q = qs[m, n]
-	            score = cell_cache[(m, n, q)]
-	            if score > best_score
-	                best_score = score
-	                best_q = q
-	            end
-	        end
-	        table[m, n] = best_q
-	    end
-
-	    return Q_hat, table
-	end
-
-	function analyze_jpeg_quantizations(imgs, l=50, r=95)
+	function analyze_jpeg_quantizations(imgs, l=50, r=95, threshold=40)
 	    warmup_cache!(l, r)
 	    Qs = Vector{Int}(undef, length(imgs))
 		Ss = Vector{Float64}(undef, length(imgs))
 		Es = Vector{Int}(undef, length(imgs))
 	
 	    @threads for idx in eachindex(imgs)
-			if no_compression_detection(imgs[idx])
-				Qs[idx] = 0
-			    Ss[idx] = NaN
-			    Es[idx] = 0
-				continue
-			end
-			
 	        Qs[idx] = estimate_quality_factor(imgs[idx], l, r)
 			Ss[idx] = smoothness_score(imgs[idx], Qs[idx])
-			Es[idx] = Ss[idx] < 10 ? 1 : 2
+			Es[idx] = Ss[idx] < threshold ? 1 : 2
+
+			if no_compression_detection(imgs[idx])
+			    Es[idx] = 0
+			end
 	    end
 	    return Qs, Ss, Es
 	end
 
-	function test_analyze(path = "train02", first_Q=60)
-		imgs = [[load("data/raw/$(path).png")] ; [load("data/gen/$(path)_$(Q).png") for Q in 50:10:95] ; [load("data/gen/$(path)_$(first_Q)_$(Q).png") for Q in 55:10:95]]
+	function test_analyze(path = "train01", first_Q=60, range1 = 50:10:90, range2 = 55:10:95)
+		imgs = [[Gray.(load("data/raw/$(path).png"))] ; 	[load("data/gen/$(path)_$(Q).png") for Q in range1] ; [load("data/gen/$(path)_$(first_Q)_$(Q).png") for Q in range2]]
 		Qs, Ss, Es = analyze_jpeg_quantizations(imgs)
 	
 		println(Qs)
 		println(Ss)
 		println(Es)
+		println("\n======================\n")
 	end
-
-	#test_analyze()
-
-	@isdefined warmup_cache!
 end
 
 # ╔═╡ 408f2702-e0fb-4349-87c5-04694df9c09e
@@ -379,18 +326,7 @@ begin
 		end
 	end
 
-	function block_contribution(Y, b, q)		
-		k_low = ceil(Int, (Y - b) / q)
-		k_high = floor(Int, (Y + b) / q)
-
-		L_block = 0
-		for k in k_low:k_high
-			L_block += Gauss(Y - k * q, b) 
-		end
-		return L_block
-	end
-
-	function block_contribution2(Y, b, q)	
+	function block_contribution(Y, b, q)	
 		Z = sqrt(π / 6) * erf(sqrt(6) * b)
 		k_low = ceil(Int, (Y - b - 0.5) / q)
 		k_high = floor(Int, (Y + b + 0.5) / q)
@@ -411,7 +347,7 @@ begin
 	        return get!(cache, (m, n, q)) do
 	            b = B(m, n)
 	            eps = 1e-12
-	            [log(block_contribution2(d, b, q) + eps) for d in 0:(q - 1)]
+	            [log(block_contribution(d, b, q) + eps) for d in 0:(q - 1)]
 	        end
 	    end
 	end
@@ -468,12 +404,6 @@ begin
 	    end
 	    return Qs
 	end
-
-	
-	#imgs = [load("data/gen/train01_$(Q).png") for Q in 50:5:95]
-	#Qs = estimate_quality_factors(imgs)
-	#println(Qs)
-	
 end
 
 # ╔═╡ 92cca692-2f82-48f5-a819-d21dffb4f197
@@ -515,8 +445,12 @@ begin
 	#plot(h1, h2, h3)
 end
 
-# ╔═╡ d7e3d13e-33c4-47eb-a131-b021249d8384
-@isdefined warmup_cache!
+# ╔═╡ 898f55df-344a-4631-851a-38722674e345
+begin
+	imgs = ["train01", "train02", "train03", "train04", "train05"]
+	[test_analyze(img, 60, 50:10:95, 55:10:90) for img in imgs]
+	[test_analyze(img, 85, 55:10:90, 50:10:95) for img in imgs]
+end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
 PLUTO_PROJECT_TOML_CONTENTS = """
@@ -2748,7 +2682,7 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╠═92cca692-2f82-48f5-a819-d21dffb4f197
 # ╠═d6f6405f-763d-4708-8ec8-9914996dd86b
 # ╠═479d9817-a7f0-4fe4-b731-2cfc826cc201
-# ╠═d7e3d13e-33c4-47eb-a131-b021249d8384
 # ╠═1c405c2b-5cf8-46ab-9af9-1aab665cd3d6
+# ╠═898f55df-344a-4631-851a-38722674e345
 # ╟─00000000-0000-0000-0000-000000000001
 # ╟─00000000-0000-0000-0000-000000000002
