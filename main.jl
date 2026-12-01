@@ -159,144 +159,8 @@ begin
 	quantization_table(55)
 end
 
-# ╔═╡ d6f6405f-763d-4708-8ec8-9914996dd86b
+# ╔═╡ 1a7817e9-ce57-458e-bcb9-726675a76955
 begin
-	function smoothness_score_(dct_blocks, qs, m, n)
-		q = qs[m, n]
-		data = one_position(dct_blocks, m, n)
-		h = fit(Histogram, data, -100.5:1:100.5)
-		counts = h.weights
-		
-		coeffs = one_position(dct_blocks, m, n)
-		λ = length(coeffs) / sum(abs, coeffs)
-	
-		K = Integer(floor(100 / q))
-		  output = zeros(Float64, K)
-		  estimate = zeros(Float64, K)
-		for k in 1:K
-			output[k] = count(x -> abs(abs(x) - k*q) < q/2, data)
-		end
-
-		score = 0.0
-		eps = 0.5
-		for k in 2:(K-1)
-			var = 1 / (output[k-1] + eps) + 4 / (output[k] + eps) + 1 / (output[k+1] + eps)
-			r = (log(output[k-1] + eps) - 2 * log(output[k] + eps) + log(output[k+1] + eps)) / sqrt(var)
-			score += r^2
-		end
-		return score / (K - 2)
-	end
-
-	function smoothness_score(img, Q)
-		qs = quantization_table(Q)
-		dct_blocks = create_dct_blocks(img)
-
-		S = 0
-		for m in 1:4, n in 1:(5-m)
-			if m == 1 && n == 1 continue end
-			S += smoothness_score_(dct_blocks, qs, m, n) / (m + n)^2
-		end
-
-		alfa = 0.7
-		return S / (1 - Q/100)^alfa
-	end
-end
-
-# ╔═╡ 1c405c2b-5cf8-46ab-9af9-1aab665cd3d6
-begin
-	function table_diff(T1, T2)
-		D = 0.0
-		for m in 1:8, n in 1:8
-			if m == 1 && n == 1 continue end
-			D += abs(T1[m, n] - T2[m, n]) / T1[m, n] / (m + n)^2
-		end
-		return D
-	end
-	
-	function table_score(Q, T)
-		D = table_diff(quantization_table(Q), T)
-		return D * (1 - Q/100)
-	end
-	
-	function precompute_cell_scores(dct_blocks, l=50, r=95)
-	    qtables = [quantization_table(Q) for Q in l:r]
-	    cell_cache = Dict{NTuple{3, Int}, Float64}()
-	    n_blocks = length(dct_blocks)
-	
-	    for m in 1:8, n in 1:8
-	        Y_vec = [block[m, n] for block in dct_blocks]
-	
-	        for qs in qtables
-	            q = qs[m, n]
-	            key = (m, n, q)
-	            if !haskey(cell_cache, key)
-	                log_table = get_contrib_table(m, n, q)
-	                L_cell = 0.0
-	                @inbounds for Y in Y_vec
-	                    L_cell += log_table[mod(Y, q) + 1]
-	                end
-	                cell_cache[key] = L_cell + n_blocks * log(q)
-	            end
-	        end
-	    end
-	
-	    return cell_cache
-	end
-
-	function analyze_jpeg_quantizations(imgs, l=50, r=95, threshold=40)
-	    warmup_cache!(l, r)
-	    Qs = Vector{Int}(undef, length(imgs))
-		Ss = Vector{Float64}(undef, length(imgs))
-		Es = Vector{Int}(undef, length(imgs))
-	
-	    @threads for idx in eachindex(imgs)
-	        Qs[idx] = estimate_quality_factor(imgs[idx], l, r)
-			Ss[idx] = smoothness_score(imgs[idx], Qs[idx])
-			Es[idx] = Ss[idx] < threshold ? 1 : 2
-
-			if no_compression_detection(imgs[idx])
-			    Es[idx] = 0
-			end
-	    end
-	    return Qs, Ss, Es
-	end
-
-	function test_analyze(path = "train01", first_Q=60, range1 = 50:10:90, range2 = 55:10:95)
-		imgs = [[Gray.(load("data/raw/$(path).png"))] ; 	[load("data/gen/$(path)_$(Q).png") for Q in range1] ; [load("data/gen/$(path)_$(first_Q)_$(Q).png") for Q in range2]]
-		Qs, Ss, Es = analyze_jpeg_quantizations(imgs)
-	
-		println(Qs)
-		println(Ss)
-		println(Es)
-
-		correct = [0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2]
-		println(mean(correct .== Es))
-		println("\n======================\n")
-	end
-end
-
-# ╔═╡ 408f2702-e0fb-4349-87c5-04694df9c09e
-begin
-	function D(m)
-		if m in [1, 5] return 2
-		elseif m in [3, 7] return 2 * cos(π / 4)
-		else return 2 * cos(π / 4) * cos(π / 8)
-		end
-	end
-
-	function B(m, n)
-		return D(m) * D(n)
-	end
-	
-	function Gauss(x, b)
-		Z = sqrt(π / 6) * erf(sqrt(6) * b)
-		if abs(x) > b
-			return 0
-		else 
-			return exp(-6 * x^2) / Z
-		end
-	end
-
 	function block_contribution(Y, b, q)	
 		Z = sqrt(π / 6) * erf(sqrt(6) * b)
 		k_low = ceil(Int, (Y - b - 0.5) / q)
@@ -313,27 +177,6 @@ begin
 		return L_block
 	end
 
-	let cache = Dict{NTuple{3, Int}, Vector{Float64}}()
-	    global function get_contrib_table(m::Int, n::Int, q::Int)
-	        return get!(cache, (m, n, q)) do
-	            b = B(m, n)
-	            eps = 1e-12
-	            [log(block_contribution(d, b, q) + eps) for d in 0:(q - 1)]
-	        end
-	    end
-	end
-
-	begin
-		function warmup_cache!(l=50, r=95)
-		    for Q in l:r
-		        qs = quantization_table(Q)
-		        for m in 1:8, n in 1:8
-		            get_contrib_table(m, n, qs[m, n])
-		        end
-		    end
-		end
-	end
-	
 	function cell_contribution(dct_blocks, qs, m, n)
 	    q = qs[m, n]
 	    log_table = get_contrib_table(m, n, q)
@@ -377,6 +220,79 @@ begin
 	end
 end
 
+# ╔═╡ 408f2702-e0fb-4349-87c5-04694df9c09e
+begin
+	function D(m)
+		if m in [1, 5] return 2
+		elseif m in [3, 7] return 2 * cos(π / 4)
+		else return 2 * cos(π / 4) * cos(π / 8)
+		end
+	end
+
+	function B(m, n)
+		return D(m) * D(n)
+	end
+	
+	function Gauss(x, b)
+		Z = sqrt(π / 6) * erf(sqrt(6) * b)
+		if abs(x) > b
+			return 0
+		else 
+			return exp(-6 * x^2) / Z
+		end
+	end
+
+	
+
+	let cache = Dict{NTuple{3, Int}, Vector{Float64}}()
+	    global function get_contrib_table(m::Int, n::Int, q::Int)
+	        return get!(cache, (m, n, q)) do
+	            b = B(m, n)
+	            eps = 1e-12
+	            [log(block_contribution(d, b, q) + eps) for d in 0:(q - 1)]
+	        end
+	    end
+	end
+
+	begin
+		function warmup_cache!(l=50, r=95)
+		    for Q in l:r
+		        qs = quantization_table(Q)
+		        for m in 1:8, n in 1:8
+		            get_contrib_table(m, n, qs[m, n])
+		        end
+		    end
+		end
+	end
+	
+	
+
+	function precompute_cell_scores(dct_blocks, l=50, r=95)
+	    qtables = [quantization_table(Q) for Q in l:r]
+	    cell_cache = Dict{NTuple{3, Int}, Float64}()
+	    n_blocks = length(dct_blocks)
+	
+	    for m in 1:8, n in 1:8
+	        Y_vec = [block[m, n] for block in dct_blocks]
+	
+	        for qs in qtables
+	            q = qs[m, n]
+	            key = (m, n, q)
+	            if !haskey(cell_cache, key)
+	                log_table = get_contrib_table(m, n, q)
+	                L_cell = 0.0
+	                @inbounds for Y in Y_vec
+	                    L_cell += log_table[mod(Y, q) + 1]
+	                end
+	                cell_cache[key] = L_cell + n_blocks * log(q)
+	            end
+	        end
+	    end
+	
+	    return cell_cache
+	end
+end
+
 # ╔═╡ 92cca692-2f82-48f5-a819-d21dffb4f197
 begin
 	function q_histogram(img, title="", xlim=(-50, 50), yscale = :log2, bins = -100.5:1:100.5; qs = nothing)
@@ -412,8 +328,124 @@ begin
 	end
 
 	
-	#h1, h2, h3 = double_compression_comparison(60, 80)
-	#plot(h1, h2, h3)
+	h1, h2, h3 = double_compression_comparison(60, 65)
+	plot(h1, h2, h3)
+end
+
+# ╔═╡ 475a2cdb-8d36-412a-af05-9f127fe7a041
+begin
+	function recover_peaks(dct_blocks, qs, m, n)
+		q = qs[m, n]
+		data = one_position(dct_blocks, m, n)
+		h = fit(Histogram, data, -100.5:1:100.5)
+		counts = h.weights
+		
+		coeffs = one_position(dct_blocks, m, n)
+		λ = length(coeffs) / sum(abs, coeffs)
+	
+		K = Integer(floor(100 / q))
+		  output = zeros(Float64, K)
+		for k in 1:K
+			output[k] = count(x -> abs(abs(x) - k*q) < q/2, data)
+		end
+
+		return output
+	end
+	
+	function plot_curve(img, Q, m = 2, n = 1)
+		dct_blocks = create_dct_blocks(img)
+		qs = quantization_table(Q)
+
+		output = recover_peaks(dct_blocks, qs, m, n)
+	
+		p_output = plot(output)
+	end
+
+	p1 = plot_curve(load("data/gen/train01_60.png"), 60)
+	
+	# estimate_quality_factor gives 74 for this particular image
+	p2 = plot_curve(load("data/gen/train01_60_75.png"), 74)
+	p = plot(p1, p2)
+end
+
+# ╔═╡ d6f6405f-763d-4708-8ec8-9914996dd86b
+begin
+	function smoothness_score_(dct_blocks, qs, m, n)
+		q = qs[m, n]
+		K = Integer(floor(100 / q))
+		  output = recover_peaks(dct_blocks, qs, m, n)
+
+		score = 0.0
+		eps = 0.5
+		for k in 2:(K-1)
+			var = 1 / (output[k-1] + eps) + 4 / (output[k] + eps) + 1 / (output[k+1] + eps)
+			r = (log(output[k-1] + eps) - 2 * log(output[k] + eps) + log(output[k+1] + eps)) / sqrt(var)
+			score += r^2
+		end
+		return score / (K - 2)
+	end
+
+	function smoothness_score(img, Q)
+		qs = quantization_table(Q)
+		dct_blocks = create_dct_blocks(img)
+
+		S = 0
+		for m in 1:4, n in 1:(5-m)
+			if m == 1 && n == 1 continue end
+			S += smoothness_score_(dct_blocks, qs, m, n) / (m + n)^2
+		end
+
+		alfa = 0.7
+		return S / (1 - Q/100)^alfa
+	end
+end
+
+# ╔═╡ 1c405c2b-5cf8-46ab-9af9-1aab665cd3d6
+begin
+	function table_diff(T1, T2)
+		D = 0.0
+		for m in 1:8, n in 1:8
+			if m == 1 && n == 1 continue end
+			D += abs(T1[m, n] - T2[m, n]) / T1[m, n] / (m + n)^2
+		end
+		return D
+	end
+	
+	function table_score(Q, T)
+		D = table_diff(quantization_table(Q), T)
+		return D * (1 - Q/100)
+	end
+
+	function analyze_jpeg_quantizations(imgs, l=50, r=95, threshold=40)
+	    warmup_cache!(l, r)
+	    Qs = Vector{Int}(undef, length(imgs))
+		Ss = Vector{Float64}(undef, length(imgs))
+		Es = Vector{Int}(undef, length(imgs))
+	
+	    @threads for idx in eachindex(imgs)
+	        Qs[idx] = estimate_quality_factor(imgs[idx], l, r)
+			Ss[idx] = smoothness_score(imgs[idx], Qs[idx])
+			Es[idx] = Ss[idx] < threshold ? 1 : 2
+
+			if no_compression_detection(imgs[idx])
+			    Es[idx] = 0
+			end
+	    end
+	    return Qs, Ss, Es
+	end
+
+	function test_analyze(path = "train01", first_Q=60, range1 = 50:10:90, range2 = 55:10:95)
+		imgs = [[Gray.(load("data/raw/$(path).png"))] ; 	[load("data/gen/$(path)_$(Q).png") for Q in range1] ; [load("data/gen/$(path)_$(first_Q)_$(Q).png") for Q in range2]]
+		Qs, Ss, Es = analyze_jpeg_quantizations(imgs)
+	
+		println(Qs)
+		println(Ss)
+		println(Es)
+
+		correct = [0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2]
+		println(mean(correct .== Es))
+		println("\n======================\n")
+	end
 end
 
 # ╔═╡ 898f55df-344a-4631-851a-38722674e345
@@ -2660,7 +2692,9 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╠═b0007f70-bdb4-4d78-92b6-80dafbcaae07
 # ╠═35fb2792-d5b1-46c5-9b45-ef0c0087e936
 # ╠═408f2702-e0fb-4349-87c5-04694df9c09e
+# ╠═1a7817e9-ce57-458e-bcb9-726675a76955
 # ╠═92cca692-2f82-48f5-a819-d21dffb4f197
+# ╠═475a2cdb-8d36-412a-af05-9f127fe7a041
 # ╠═d6f6405f-763d-4708-8ec8-9914996dd86b
 # ╠═1c405c2b-5cf8-46ab-9af9-1aab665cd3d6
 # ╠═898f55df-344a-4631-851a-38722674e345
