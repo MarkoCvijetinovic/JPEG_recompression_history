@@ -433,17 +433,19 @@ begin
 	    end
 	    return Qs, Ss, Es
 	end
-
+	
 	function test_analyze(path = "train01", first_Q=60, range1 = 50:10:90, range2 = 55:10:95)
 		imgs = [[Gray.(load("data/raw/$(path).png"))] ; 	[load("data/gen/$(path)_$(Q).png") for Q in range1] ; [load("data/gen/$(path)_$(first_Q)_$(Q).png") for Q in range2]]
 		Qs, Ss, Es = analyze_jpeg_quantizations(imgs)
-	
-		println(Qs)
-		println(Ss)
-		println(Es)
+
+		println("$(path).png\nFor the single compression: Q = $(range1)\nFor the double compression: Q1 = $(first_Q), Q2 = $(range2)")
+		
+		println("Estimated quality factors: $(Qs)")
+		println("Smoothness scores: $(Ss)")
+		println("Predicted number of compressions: $(Es)")
 
 		correct = [0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2]
-		println(mean(correct .== Es))
+		println("Accuracy on these 11 images: $(mean(correct .== Es))")
 		println("\n======================\n")
 	end
 end
@@ -460,9 +462,9 @@ begin
 	test_paths = [["data/raw/grey0$i.png" for i in 1:9] ; ["data/raw/grey1$i.png" for i in 0:5]]
 
 	Qs, Ss, Es = analyze_jpeg_quantizations([load(path) for path in test_paths])
-	println(Qs)
-	println(Ss)
-	println(Es)
+	println("Estimated quality factors: $(Qs)")
+	println("Smoothness scores: $(Ss)")
+	println("Predicted number of compressions: $(Es)")
 end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
