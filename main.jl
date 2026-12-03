@@ -60,9 +60,9 @@ end
 
 # ╔═╡ a10f12d1-2b9f-4b28-adf1-dbc4274bca11
 begin
-	function histogram_diff(Z_prim, Z_scnd)
-		h_prim = fit(Histogram, Z_prim, -0.5:1:255.5)
-		h_scnd = fit(Histogram, Z_scnd, -0.5:1:255.5)
+	function histogram_diff(Z_prim, Z_scnd, bins=-0.5:1:255.5)
+		h_prim = fit(Histogram, Z_prim, bins)
+		h_scnd = fit(Histogram, Z_scnd, bins)
 	
 		prob_prim = h_prim.weights / sum(h_prim.weights)
 		prob_scnd = h_scnd.weights / sum(h_scnd.weights)
@@ -159,8 +159,28 @@ begin
 	quantization_table(55)
 end
 
-# ╔═╡ 1a7817e9-ce57-458e-bcb9-726675a76955
+# ╔═╡ 408f2702-e0fb-4349-87c5-04694df9c09e
 begin
+	function D(m)
+		if m in [1, 5] return 2
+		elseif m in [3, 7] return 2 * cos(π / 4)
+		else return 2 * cos(π / 4) * cos(π / 8)
+		end
+	end
+
+	function B(m, n)
+		return D(m) * D(n)
+	end
+	
+	function Gauss(x, b)
+		Z = sqrt(π / 6) * erf(sqrt(6) * b)
+		if abs(x) > b
+			return 0
+		else 
+			return exp(-6 * x^2) / Z
+		end
+	end
+
 	function block_contribution(Y, b, q)	
 		Z = sqrt(π / 6) * erf(sqrt(6) * b)
 		k_low = ceil(Int, (Y - b - 0.5) / q)
@@ -176,7 +196,31 @@ begin
 		end
 		return L_block
 	end
+end
 
+# ╔═╡ 403306a0-151b-4b0f-9a2f-8107c0a7b309
+begin
+	let cache = Dict{NTuple{3, Int}, Vector{Float64}}()
+	    global function get_contrib_table(m::Int, n::Int, q::Int)
+	        return get!(cache, (m, n, q)) do
+	            b = B(m, n)
+	            eps = 1e-12
+	            [log(block_contribution(d, b, q) + eps) for d in 0:(q - 1)]
+	        end
+	    end
+	end
+
+	begin
+		function warmup_cache!(l=50, r=95)
+		    for Q in l:r
+		        qs = quantization_table(Q)
+		        for m in 1:8, n in 1:8
+		            get_contrib_table(m, n, qs[m, n])
+		        end
+		    end
+		end
+	end
+	
 	function cell_contribution(dct_blocks, qs, m, n)
 	    q = qs[m, n]
 	    log_table = get_contrib_table(m, n, q)
@@ -190,6 +234,36 @@ begin
 	    L_cell += length(dct_blocks) * log(q)
 	    return L_cell
 	end	
+
+	function precompute_cell_scores(dct_blocks, l=50, r=95)
+	    qtables = [quantization_table(Q) for Q in l:r]
+	    cell_cache = Dict{NTuple{3, Int}, Float64}()
+	    n_blocks = length(dct_blocks)
+	
+	    for m in 1:8, n in 1:8
+	        Y_vec = [block[m, n] for block in dct_blocks]
+	
+	        for qs in qtables
+	            q = qs[m, n]
+	            key = (m, n, q)
+	            if !haskey(cell_cache, key)
+	                log_table = get_contrib_table(m, n, q)
+	                L_cell = 0.0
+	                @inbounds for Y in Y_vec
+	                    L_cell += log_table[mod(Y, q) + 1]
+	                end
+	                cell_cache[key] = L_cell + n_blocks * log(q)
+	            end
+	        end
+	    end
+	
+	    return cell_cache
+	end
+end
+
+# ╔═╡ 1a7817e9-ce57-458e-bcb9-726675a76955
+begin
+	
 
 	function estimate_quality_factor(img, l=50, r=95)
 	    dct_blocks = create_dct_blocks(img)
@@ -217,79 +291,6 @@ begin
 	        Qs[idx] = estimate_quality_factor(imgs[idx], l, r)
 	    end
 	    return Qs
-	end
-end
-
-# ╔═╡ 408f2702-e0fb-4349-87c5-04694df9c09e
-begin
-	function D(m)
-		if m in [1, 5] return 2
-		elseif m in [3, 7] return 2 * cos(π / 4)
-		else return 2 * cos(π / 4) * cos(π / 8)
-		end
-	end
-
-	function B(m, n)
-		return D(m) * D(n)
-	end
-	
-	function Gauss(x, b)
-		Z = sqrt(π / 6) * erf(sqrt(6) * b)
-		if abs(x) > b
-			return 0
-		else 
-			return exp(-6 * x^2) / Z
-		end
-	end
-
-	
-
-	let cache = Dict{NTuple{3, Int}, Vector{Float64}}()
-	    global function get_contrib_table(m::Int, n::Int, q::Int)
-	        return get!(cache, (m, n, q)) do
-	            b = B(m, n)
-	            eps = 1e-12
-	            [log(block_contribution(d, b, q) + eps) for d in 0:(q - 1)]
-	        end
-	    end
-	end
-
-	begin
-		function warmup_cache!(l=50, r=95)
-		    for Q in l:r
-		        qs = quantization_table(Q)
-		        for m in 1:8, n in 1:8
-		            get_contrib_table(m, n, qs[m, n])
-		        end
-		    end
-		end
-	end
-	
-	
-
-	function precompute_cell_scores(dct_blocks, l=50, r=95)
-	    qtables = [quantization_table(Q) for Q in l:r]
-	    cell_cache = Dict{NTuple{3, Int}, Float64}()
-	    n_blocks = length(dct_blocks)
-	
-	    for m in 1:8, n in 1:8
-	        Y_vec = [block[m, n] for block in dct_blocks]
-	
-	        for qs in qtables
-	            q = qs[m, n]
-	            key = (m, n, q)
-	            if !haskey(cell_cache, key)
-	                log_table = get_contrib_table(m, n, q)
-	                L_cell = 0.0
-	                @inbounds for Y in Y_vec
-	                    L_cell += log_table[mod(Y, q) + 1]
-	                end
-	                cell_cache[key] = L_cell + n_blocks * log(q)
-	            end
-	        end
-	    end
-	
-	    return cell_cache
 	end
 end
 
@@ -423,11 +424,12 @@ begin
 		Es = Vector{Int}(undef, length(imgs))
 	
 	    @threads for idx in eachindex(imgs)
-	        Qs[idx] = estimate_quality_factor(imgs[idx], l, r)
-			Ss[idx] = smoothness_score(imgs[idx], Qs[idx])
+			img = Gray.(imgs[idx])
+	        Qs[idx] = estimate_quality_factor(img, l, r)
+			Ss[idx] = smoothness_score(img, Qs[idx])
 			Es[idx] = Ss[idx] < threshold ? 1 : 2
 
-			if no_compression_detection(imgs[idx])
+			if no_compression_detection(img)
 			    Es[idx] = 0
 			end
 	    end
@@ -451,13 +453,18 @@ begin
 end
 
 # ╔═╡ 898f55df-344a-4631-851a-38722674e345
+# ╠═╡ disabled = true
+#=╠═╡
 begin
 	train_paths = ["train01", "train02", "train03", "train04", "train05"]
 	[test_analyze(path, 60, 50:10:95, 55:10:95) for path in train_paths]
 	[test_analyze(path, 85, 55:10:95, 50:10:95) for path in train_paths]
 end
+  ╠═╡ =#
 
 # ╔═╡ 888c8a8f-eac0-4db0-9ee1-d24d188a5d24
+# ╠═╡ disabled = true
+#=╠═╡
 begin
 	test_paths = [["data/raw/grey0$i.png" for i in 1:9] ; ["data/raw/grey1$i.png" for i in 0:5]]
 
@@ -465,6 +472,125 @@ begin
 	println("Estimated quality factors: $(Qs)")
 	println("Smoothness scores: $(Ss)")
 	println("Predicted number of compressions: $(Es)")
+end
+  ╠═╡ =#
+
+# ╔═╡ 71a91b6e-bc26-47a7-85c8-9dabd8289ba9
+# ╠═╡ disabled = true
+#=╠═╡
+begin
+	function test_analyze_colour(path = "train01", first_Q=60, range1 = 50:10:90, range2 = 55:10:95, S1 ="1x1", S2="1x1")
+		imgs = [[Gray.(load("data/raw/$(path).png"))] ; 	[Gray.(load("data/gen/$(path)_$(Q)_$(S1).png")) for Q in range1] ; [Gray.(load("data/gen/$(path)_$(first_Q)_$(Q)_$(S1)_$(S2).png")) for Q in range2]]
+		Qs, Ss, Es = analyze_jpeg_quantizations(imgs)
+
+		println("$(path).png\nFor the single compression: Q = $(range1), S = $(S1)\nFor the double compression: Q1 = $(first_Q), Q2 = $(range2), S1 = $(S1), S2 = $(S2)")
+		
+		println("Estimated quality factors: $(Qs)")
+		println("Smoothness scores: $(Ss)")
+		println("Predicted number of compressions: $(Es)")
+
+		correct = [0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2]
+		println("Accuracy on these 11 images: $(mean(correct .== Es))")
+		println("\n======================\n")
+	end
+
+	[test_analyze_colour("train01", 60, 50:10:95, 55:10:95, S1, S2) for S1 in ["1x1", "2x1", "2x2"], S2 in ["1x1", "2x1", "2x2"]]
+end
+  ╠═╡ =#
+
+# ╔═╡ 99043193-cf1a-4d01-9064-393e443c6345
+begin
+	function rgb_to_chroma(img)
+        rgb = RGB.(img)
+        h, w = size(rgb)
+    
+        Y  = Matrix{Float64}(undef, h, w)
+        Cb = Matrix{Float64}(undef, h, w)
+        Cr = Matrix{Float64}(undef, h, w)
+    
+        @inbounds for j in 1:w, i in 1:h
+            px = rgb[i, j]
+            r = 255.0 * float(red(px))
+            g = 255.0 * float(green(px))
+            b = 255.0 * float(blue(px))
+    
+            Y[i, j]  =  0.299 * r + 0.587 * g + 0.114 * b
+            Cb[i, j] = 128.0 - 0.168736 * r - 0.331264 * g + 0.5 * b
+            Cr[i, j] = 128.0 + 0.5 * r - 0.418688 * g - 0.081312 * b
+        end
+    
+        return Y, Cb, Cr
+    end
+
+    function chroma_dist(p, q)
+        return 0
+    end
+    
+	function detect_chroma_subsampling(img)
+		h, w = size(img)
+
+        """
+		H1 = zeros(Int, w, h÷2)
+		H1 = [img[2 * i + 1 , j] - img[2 * i - 1, j] for i in 1:h÷2-1, j in 1:w]
+		H2 = zeros(Int, w, h÷2)
+		H2 = [img[2 * i + 2 , j] - img[2 * i, j] for i in 1:h÷2-1, j in 1:w]
+
+		W1 = zeros(Int, w÷2, h)
+		W1 = [img[i, 2 * j + 1] - img[i, 2 * j - 1] for j in 1:w÷2-1, i in 1:h]
+		W2 = zeros(Int, w÷2, h)
+		W2 = [img[i, 2 * j + 2] - img[i, 2 * j] for j in 1:w÷2-1, i in 1:h]
+
+        H_diff = 0
+		for j in 1:w
+			H_diff += histogram_diff(H1[:, j], H2[:, j], -255.5:1:255.5)
+		end
+        H_diff /= w
+        
+		W_diff = 0
+		  for i in 1:h 
+			  W_diff += histogram_diff(W1[:, i], W2[:, i], -255.5:1:255.5)
+		  end
+        W_diff /= h
+		
+		return H_diff, W_diff
+        """
+
+        e = [(img[2 * i - 1 , j] + img[2 * i + 1, j] - 2 * img[2 * i, j]) / img[2 * i, j] for i in 1:h÷2-1, j in 1:w]
+        f = [(img[i, 2 * j - 1] + img[i, 2 * j + 1] - 2 * img[i, 2 * j]) / img[i, 2 * j] for j in 1:w÷2-1, i in 1:h]
+
+		return sum(abs.(e))/w, sum(abs.(f))/h
+	end
+
+    _, Cb1, _ = rgb_to_chroma(load("data/gen/train02_50_1x1.png"))
+    _, Cb2, _ = rgb_to_chroma(load("data/gen/train02_50_2x1.png"))
+    _, Cb3, _ = rgb_to_chroma(load("data/gen/train02_50_2x2.png"))
+	println(detect_chroma_subsampling(Cb1))
+    println(detect_chroma_subsampling(Cb2))
+    println(detect_chroma_subsampling(Cb3))
+
+    _, Cb1, _ = rgb_to_chroma(load("data/gen/train02_90_1x1.png"))
+    _, Cb2, _ = rgb_to_chroma(load("data/gen/train02_90_2x1.png"))
+    _, Cb3, _ = rgb_to_chroma(load("data/gen/train02_90_2x2.png"))
+	println(detect_chroma_subsampling(Cb1))
+    println(detect_chroma_subsampling(Cb2))
+    println(detect_chroma_subsampling(Cb3))
+
+     _, Cb1, _ = rgb_to_chroma(load("data/gen/train04_50_1x1.png"))
+    _, Cb2, _ = rgb_to_chroma(load("data/gen/train04_50_2x1.png"))
+    _, Cb3, _ = rgb_to_chroma(load("data/gen/train04_50_2x2.png"))
+	println(detect_chroma_subsampling(Cb1))
+    println(detect_chroma_subsampling(Cb2))
+    println(detect_chroma_subsampling(Cb3))
+end
+
+# ╔═╡ 6ccd6898-ee8d-4a1c-bde2-64ec7ffc0e8b
+begin
+	test_paths_colour = [["data/raw/colour0$i.png" for i in 1:9] ; ["data/raw/colour1$i.png" for i in 0:5]]
+
+	Qs_c, Ss_c, Es_c = analyze_jpeg_quantizations([load(path) for path in test_paths_colour])
+	println("Estimated quality factors: $(Qs_c)")
+	println("Smoothness scores: $(Ss_c)")
+	println("Predicted number of compressions: $(Es_c)")
 end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
@@ -2694,6 +2820,7 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╠═b0007f70-bdb4-4d78-92b6-80dafbcaae07
 # ╠═35fb2792-d5b1-46c5-9b45-ef0c0087e936
 # ╠═408f2702-e0fb-4349-87c5-04694df9c09e
+# ╠═403306a0-151b-4b0f-9a2f-8107c0a7b309
 # ╠═1a7817e9-ce57-458e-bcb9-726675a76955
 # ╠═92cca692-2f82-48f5-a819-d21dffb4f197
 # ╠═475a2cdb-8d36-412a-af05-9f127fe7a041
@@ -2701,5 +2828,8 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╠═1c405c2b-5cf8-46ab-9af9-1aab665cd3d6
 # ╠═898f55df-344a-4631-851a-38722674e345
 # ╠═888c8a8f-eac0-4db0-9ee1-d24d188a5d24
+# ╠═71a91b6e-bc26-47a7-85c8-9dabd8289ba9
+# ╠═99043193-cf1a-4d01-9064-393e443c6345
+# ╠═6ccd6898-ee8d-4a1c-bde2-64ec7ffc0e8b
 # ╟─00000000-0000-0000-0000-000000000001
 # ╟─00000000-0000-0000-0000-000000000002
