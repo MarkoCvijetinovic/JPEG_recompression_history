@@ -528,37 +528,10 @@ begin
     
 	function detect_chroma_subsampling(img)
 		h, w = size(img)
+        e = [(img[2 * i - 1 , j] + img[2 * i + 1, j] - 2 * img[2 * i, j]) for i in 1:h÷2-1, j in 1:w]
+        f = [(img[i, 2 * j - 1] + img[i, 2 * j + 1] - 2 * img[i, 2 * j]) for j in 1:w÷2-1, i in 1:h]
 
-        """
-		H1 = zeros(Int, w, h÷2)
-		H1 = [img[2 * i + 1 , j] - img[2 * i - 1, j] for i in 1:h÷2-1, j in 1:w]
-		H2 = zeros(Int, w, h÷2)
-		H2 = [img[2 * i + 2 , j] - img[2 * i, j] for i in 1:h÷2-1, j in 1:w]
-
-		W1 = zeros(Int, w÷2, h)
-		W1 = [img[i, 2 * j + 1] - img[i, 2 * j - 1] for j in 1:w÷2-1, i in 1:h]
-		W2 = zeros(Int, w÷2, h)
-		W2 = [img[i, 2 * j + 2] - img[i, 2 * j] for j in 1:w÷2-1, i in 1:h]
-
-        H_diff = 0
-		for j in 1:w
-			H_diff += histogram_diff(H1[:, j], H2[:, j], -255.5:1:255.5)
-		end
-        H_diff /= w
-        
-		W_diff = 0
-		  for i in 1:h 
-			  W_diff += histogram_diff(W1[:, i], W2[:, i], -255.5:1:255.5)
-		  end
-        W_diff /= h
-		
-		return H_diff, W_diff
-        """
-
-        e = [(img[2 * i - 1 , j] + img[2 * i + 1, j] - 2 * img[2 * i, j]) / img[2 * i, j] for i in 1:h÷2-1, j in 1:w]
-        f = [(img[i, 2 * j - 1] + img[i, 2 * j + 1] - 2 * img[i, 2 * j]) / img[i, 2 * j] for j in 1:w÷2-1, i in 1:h]
-
-		return sum(abs.(e))/w, sum(abs.(f))/h
+		return sum(abs.(e))/((h÷2-1) * w), sum(abs.(f))/((w÷2-1) * h)
 	end
 
     _, Cb1, _ = rgb_to_chroma(load("data/gen/train02_50_1x1.png"))
@@ -584,6 +557,8 @@ begin
 end
 
 # ╔═╡ 6ccd6898-ee8d-4a1c-bde2-64ec7ffc0e8b
+# ╠═╡ disabled = true
+#=╠═╡
 begin
 	test_paths_colour = [["data/raw/colour0$i.png" for i in 1:9] ; ["data/raw/colour1$i.png" for i in 0:5]]
 
@@ -592,6 +567,7 @@ begin
 	println("Smoothness scores: $(Ss_c)")
 	println("Predicted number of compressions: $(Es_c)")
 end
+  ╠═╡ =#
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
 PLUTO_PROJECT_TOML_CONTENTS = """
